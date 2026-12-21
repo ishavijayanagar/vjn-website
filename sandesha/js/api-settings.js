@@ -33,7 +33,9 @@ function statusBits(health) {
     return { known: false, connected: false, state: '—', label: 'Checking' };
   }
   const connected = !!wa?.connected;
-  const st = String(wa?.state || '').toLowerCase();
+  const raw = String(wa?.state || '').toLowerCase();
+  // 'starting' is the first load after a restart: show it as connecting too.
+  const st = raw === 'starting' ? 'connecting' : raw;
   const warn = !connected && (wa?.needsPairing || st === 'pairing' || st === 'connecting');
   const label = connected
     ? 'Connected'

@@ -10331,6 +10331,10 @@ html:not(.admin-authed) .admin-report-issue { display: none; }
 .sx-dot { flex: none; width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: #B9B0A3; }
 .sx-status[data-tone="ok"] .sx-dot { background: #3F8F5A; box-shadow: 0 0 0 4px rgba(63, 143, 90, 0.15); }
 .sx-status[data-tone="warn"] .sx-dot { background: #C98A1B; box-shadow: 0 0 0 4px rgba(201, 138, 27, 0.15); }
+/* Loader while WhatsApp is starting: the amber dot becomes a spinning ring. */
+.sx-status[data-tone="warn"] .sx-dot { background: transparent; box-shadow: none; border: 2px solid rgba(201, 138, 27, 0.25); border-top-color: #C98A1B; box-sizing: border-box; width: 14px; height: 14px; animation: sx-spin 0.8s linear infinite; }
+@keyframes sx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sx-status[data-tone="warn"] .sx-dot { animation: none; } }
 .sx-status[data-tone="err"] { border-color: #F0C9C3; background: #FDF6F5; }
 .sx-status[data-tone="err"] .sx-dot { background: #C0392B; box-shadow: 0 0 0 4px rgba(192, 57, 43, 0.15); }
 .sx-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

@@ -9,7 +9,7 @@ import {
   resetPromotionsBoot,
 } from './boot-promotions.js?v=41';
 import { installUnauthorizedRedirect, getVjnToken, ensureSandeshaAuth } from './auth-bridge.js';
-import { renderApiSettings, updateApiStatus } from './api-settings.js?v=set8';
+import { renderApiSettings, updateApiStatus } from './api-settings.js?v=set9';
 import { toast } from './toast.js';
 import { subscribe, getState, refreshHealth } from './store.js?v=34';
 import {
@@ -116,7 +116,11 @@ function linkStatus() {
   if (wa?.needsPairing || st === 'pairing') {
     return { known, on, tone: 'warn', text: 'Waiting for WhatsApp link — scan QR' };
   }
-  if (st === 'connecting') return { known, on, tone: 'warn', text: 'WhatsApp starting…' };
+  if (st === 'connecting' || st === 'starting') {
+    const pct = /^loading:(\d{1,3})/.exec(String(wa?.reason || ''));
+    // 'wait' adds the pulse to the amber dot.
+    return { known, on, tone: 'warn wait', text: `WhatsApp starting…${pct ? ` ${pct[1]}%` : ''}` };
+  }
   return { known, on, tone: 'down', text: 'WhatsApp not connected' };
 }
 
@@ -445,7 +449,7 @@ function pollHealth() {
   const wa = getState().health?.whatsapp;
   const connected = !!wa?.connected;
   // Fast only while WhatsApp Web is loading (progress bar); otherwise relax.
-  const loading = String(wa?.state || '').toLowerCase() === 'connecting';
+  const loading = ['starting', 'connecting'].includes(String(wa?.state || '').toLowerCase());
   liveHealthTimer = setTimeout(async () => {
     if (!document.hidden && getVjnToken()) await refreshHealth().catch(() => {});
     pollHealth();
