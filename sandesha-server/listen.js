@@ -1115,6 +1115,27 @@ function startHealthMonitor() {
   }, 60000);
 }
 
+/**
+ * WhatsApp Web can take minutes to load on a Pi with nothing printed. journalctl
+ * shows whole lines only, so this is a line every 10s rather than a spinner.
+ */
+function startLoadingIndicator() {
+  let since = null;
+  let tick = 0;
+  setInterval(() => {
+    if (shuttingDown || !['starting', 'connecting'].includes(waLink.state)) {
+      since = null;
+      tick = 0;
+      return;
+    }
+    if (since === null) since = Date.now();
+    tick += 1;
+    const dots = '■'.repeat(((tick - 1) % 10) + 1).padEnd(10, '□');
+    const percent = /^loading:(\d+)/.exec(waLink.reason || '');
+    log(`[LOADING] ${dots} WhatsApp is starting${percent ? ` ${percent[1]}%` : ''} (${Math.round((Date.now() - since) / 1000)}s)`);
+  }, 10000).unref();
+}
+
 function createAndStartWhatsApp() {
   if (hasSavedWhatsAppSession()) {
     log('Saved WhatsApp session found in .wwebjs_auth — reconnecting (no new code if still linked)');
@@ -1190,6 +1211,7 @@ process.on('unhandledRejection', (reason) => {
 startSendServer();
 createAndStartWhatsApp();
 startHealthMonitor();
+startLoadingIndicator();
 
 function loadState() {
   try {
