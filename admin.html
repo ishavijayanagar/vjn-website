@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://static.sadhguru.org" crossorigin/>
   <link rel="preload" href="https://static.sadhguru.org/assets/fonts/WF-028154-009464-000050.woff" as="font" type="font/woff" crossorigin/>
   <link rel="stylesheet" href="style.css?v=split-1"/>
-  <link rel="stylesheet" href="admin-app.css?v=2"/>
+  <link rel="stylesheet" href="admin-app.css?v=3"/>
   <link rel="stylesheet" href="banner-form.css?v=2"/>
   <link rel="stylesheet" href="sandesha/css/embedded.css?v=6"/>
   <link rel="stylesheet" href="sandesha/css/export-members.css?v=1"/>
@@ -68,11 +68,11 @@
             </button>
           </li>
           <li>
-            <a class="login-team-btn" href="attendance.html" style="text-decoration:none">
+            <button type="button" class="login-team-btn" id="attOpen">
               <span class="login-team-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></span>
               <span class="login-team-name">Attendance</span>
               <svg class="login-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
-            </a>
+            </button>
           </li>
           <li>
             <button type="button" class="login-team-btn" data-login-role="admin">
@@ -106,6 +106,24 @@
 
       <p class="admin-back"><a href="index.html">Back to site</a></p>
     </section>
+
+    <dialog class="att-drawer" id="attDrawer" aria-labelledby="attDrawerTitle">
+      <div class="att-drawer-head"><h2 id="attDrawerTitle">Attendance</h2><button type="button" data-att-close aria-label="Close">✕</button></div>
+      <form>
+        <div class="login-field">
+          <label for="attPassword">Password</label>
+          <div class="admin-password-wrap">
+            <input type="password" id="attPassword" name="password" autocomplete="current-password" required/>
+            <button type="button" class="admin-password-toggle" aria-label="Show password" aria-pressed="false">
+              <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 0 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+        <p class="att-drawer-error" role="alert"></p>
+        <button type="submit" class="submit-btn login-submit">Sign in</button>
+      </form>
+    </dialog>
 
     <div id="adminApp" class="hidden">
       <header class="admin-bar">
@@ -1438,8 +1456,8 @@
           <input type="text" class="admin-input" id="vpdAddArea" autocomplete="off" placeholder="e.g. Vijayanagar"/>
         </div>
         <div class="form-group">
-          <label for="vpdAddIe">IE completion date <span class="admin-optional">Optional</span></label>
-          <input type="text" class="admin-input" id="vpdAddIe" autocomplete="off" placeholder="e.g. May-2024"/>
+          <label for="vpdAddIe">IE completion date <span class="admin-req">*</span></label>
+          <input type="month" class="admin-input" id="vpdAddIe" autocomplete="off" placeholder="YYYY-MM"/>
         </div>
         <div class="form-group">
           <label for="vpdAddRemarks">Remarks <span class="admin-optional">Optional</span></label>
@@ -1743,6 +1761,10 @@
           <input type="text" id="pvAddArea" placeholder="e.g. Vijayanagar" autocomplete="off" required/>
         </div>
         <div class="form-group">
+          <label for="pvAddIe">IE completion date</label>
+          <input type="month" id="pvAddIe" placeholder="YYYY-MM" autocomplete="off" required/>
+        </div>
+        <div class="form-group">
           <label for="pvAddRemarks">Remarks <span class="admin-optional">Optional</span></label>
           <textarea id="pvAddRemarks" rows="2" placeholder="Any notes about this volunteer"></textarea>
         </div>
@@ -1818,7 +1840,8 @@
   <script src="ptr.js?v=2"></script>
   <script src="drafts.js?v=1"></script>
   <script src="banner-form.js?v=4"></script>
-  <script src="admin.js?v=pi-promos-13"></script>
+  <script src="admin.js?v=pi-promos-15"></script>
+  <script src="attendance-login.js?v=2"></script>
   <script type="module" src="sandesha/js/boot-admin-hub.js?v=2"></script>
   <script type="module" src="sandesha/js/boot-nurturing-bridge.js?v=8"></script>
 </body>

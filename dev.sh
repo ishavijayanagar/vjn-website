@@ -3,6 +3,7 @@
 # before it is pulled onto the Pi.
 #
 #   ./dev.sh            start both and print the local address
+#   ./dev.sh test       a safe copy with sample data: no WhatsApp, Pi or Sheet
 #   ./dev.sh stop       stop the local site and the local Sandesha
 #   ./dev.sh status     say what is up
 #   ./dev.sh link-code 919876543210   link WhatsApp with a code instead of a QR
@@ -132,5 +133,6 @@ case "${1:-start}" in
   stop)   cmd_stop ;;
   link-code) shift; "$SANDESHA" link-code "$@" ;;
   status) cmd_status ;;
-  *)      die "Use: ./dev.sh [start|stop|status|link-code [phone]]" ;;
+  test)   exec node "${ROOT}/sandesha-server/scripts/sandbox.js" ;;
+  *)      die "Use: ./dev.sh [start|stop|status|test|link-code [phone]]" ;;
 esac

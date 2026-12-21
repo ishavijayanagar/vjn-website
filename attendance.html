@@ -7,13 +7,23 @@
   <meta name="robots" content="noindex"/>
   <title>Attendance — Isha Place, Vijayanagar</title>
   <link rel="icon" href="assets/icon-192.png"/>
-  <link rel="stylesheet" href="attendance.css?v=1"/>
+  <link rel="manifest" href="attendance.webmanifest"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <link rel="apple-touch-icon" href="assets/icon-192.png"/>
+  <link rel="stylesheet" href="attendance.css?v=19"/>
 </head>
 <body>
   <header class="top">
-    <button type="button" class="icon-btn" id="back" aria-label="Back" hidden>‹</button>
+    <div class="top-bar">
+      <button type="button" class="back" id="back" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <p class="today" id="today"></p>
+      <span class="sync" id="sync" role="status" hidden></span>
+      <button type="button" class="me" id="me" aria-haspopup="dialog" disabled>
+        <span class="wa" id="wa" role="status" data-state="connecting" aria-label="WhatsApp status"><i aria-hidden="true"></i><span id="waText">Connecting</span></span>
+        <i class="avatar" id="meInitial" aria-hidden="true" hidden></i>
+      </button>
+    </div>
     <div class="top-text"><h1 id="title">Attendance</h1><p id="subtitle"></p></div>
-    <span class="sync" id="sync" role="status" hidden></span>
   </header>
   <main id="view" aria-live="polite"></main>
   <nav class="nav" id="nav" hidden></nav>
@@ -22,8 +32,9 @@
     <div class="sheet-head"><h2 id="sheetTitle"></h2><button type="button" class="icon-btn" data-act="close" aria-label="Close">✕</button></div>
     <div class="sheet-body" id="sheetBody"></div>
   </section>
-  <div class="toast" id="toast" role="status"></div>
+  <dialog class="modal" id="modal" aria-labelledby="modalTitle"></dialog>
+  <div class="toast" id="toast" role="status" popover="manual"></div>
   <script src="config.js"></script>
-  <script src="attendance.js?v=1"></script>
+  <script src="attendance.js?v=19"></script>
 </body>
 </html>

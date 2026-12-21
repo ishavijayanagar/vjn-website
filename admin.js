@@ -3074,6 +3074,8 @@
           '<div class="vn-add-form">' +
           '<input type="text" placeholder="Volunteer name" data-vn-add-name/>' +
           '<input type="tel" placeholder="Phone" data-vn-add-phone/>' +
+          '<input type="text" placeholder="Area of stay" data-vn-add-area/>' +
+          '<input type="month" title="IE completion month" aria-label="IE completion month" placeholder="IE month YYYY-MM" data-vn-add-ie/>' +
           '<input type="text" class="vn-add-remarks" placeholder="Remarks (optional)" data-vn-add-remarks/>' +
           '<button type="button" class="btn btn-outline vn-btn-sm vn-add-btn" data-vn-add-save="' + escapeHtml(item.id) + '">Add volunteer</button>' +
           "</div>" +
@@ -4961,11 +4963,12 @@ panels +
       if (errEl) { errEl.textContent = msg; errEl.classList.remove("hidden"); }
     };
     const name = $("vpdAddName").value.trim();
-    const phone = digitsLookLikePhone($("vpdAddPhone").value);
+    const phone = strictIndianMobile($("vpdAddPhone").value);
     const area = $("vpdAddArea").value.trim();
     if (!name) return fail("Name is required.");
-    if (!phone) return fail("Enter a valid phone number.");
+    if (!phone) return fail("Enter a valid 10-digit mobile number (starts 6–9).");
     if (!area) return fail("Area of stay is required.");
+    if (!$("vpdAddIe").value.trim()) return fail("IE completion month and year are required.");
     if (errEl) errEl.classList.add("hidden");
     const btn = keepOpen ? $("vpdAddNextBtn") : $("vpdAddSaveBtn");
     setButtonBusy(btn, true, "Adding…");
@@ -5058,9 +5061,13 @@ panels +
     const remarksEl = card.querySelector("[data-vn-add-remarks]");
     const btn = card.querySelector("[data-vn-add-save]");
     const name = (nameEl && nameEl.value.trim()) || "";
-    const phone = digitsLookLikePhone(phoneEl && phoneEl.value);
+    const phone = strictIndianMobile(phoneEl && phoneEl.value);
     if (!name) { toastMsg("Enter the volunteer's name"); return; }
-    if (!phone) { toastMsg("Enter a valid phone number"); return; }
+    if (!phone) { toastMsg("Enter a valid 10-digit mobile number (starts 6–9)"); return; }
+    const area = card.querySelector("[data-vn-add-area]").value.trim();
+    const ie = card.querySelector("[data-vn-add-ie]").value.trim();
+    if (!area) { toastMsg("Enter their area of stay"); return; }
+    if (!ie) { toastMsg("Enter their IE completion month"); return; }
     setButtonBusy(btn, true, "Adding…");
     try {
       const data = await apiPost({
@@ -5069,6 +5076,8 @@ panels +
         eventId: eventId,
         name: name,
         phone: phone,
+        area: area,
+        ieCompletion: ie,
         remarks: (remarksEl && remarksEl.value.trim()) || "",
       });
       if (data.error) throw new Error(data.error);
@@ -5445,6 +5454,7 @@ panels +
     $("pvAddName").value = "";
     $("pvAddPhone").value = "";
     $("pvAddArea").value = "";
+    $("pvAddIe").value = "";
     $("pvAddRemarks").value = "";
     $("pvAddError").textContent = "";
     $("pvAddError").style.display = "none";
@@ -5474,12 +5484,14 @@ panels +
     const phone = strictIndianMobile(phoneRaw);
     const area = $("pvAddArea").value.trim();
     const remarks = $("pvAddRemarks").value.trim();
+    const ie = $("pvAddIe").value.trim();
 
     let firstError = null;
     if (!name) firstError = firstError || setFieldError("pvAddName", "Enter the volunteer's name.");
     if (!phoneRaw.trim()) firstError = firstError || setFieldError("pvAddPhone", "Mobile number is required.");
     else if (!phone) firstError = firstError || setFieldError("pvAddPhone", "Enter a valid 10-digit mobile number (starts 6–9).");
     if (!area) firstError = firstError || setFieldError("pvAddArea", "Enter their area of stay.");
+    if (!ie) firstError = firstError || setFieldError("pvAddIe", "Enter their IE completion month and year.");
     if (firstError) {
       focusFieldError(firstError);
       return;
@@ -5494,6 +5506,7 @@ panels +
         name: name,
         phone: phone,
         area: area,
+        ieCompletion: ie,
         remarks: remarks,
       });
       if (data.error) throw new Error(data.error);

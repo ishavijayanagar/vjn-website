@@ -21,6 +21,14 @@ function digits(raw) {
   return d;
 }
 
+/** A 10-digit Indian mobile, with or without 0 or 91 in front; '' for anything else. */
+function mobile(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return /^[6-9]\d{9}$/.test(d) ? d : '';
+}
+
 function parseNeeded(raw) {
   const n = parseInt(String(raw || '').replace(/\D/g, ''), 10);
   return Number.isNaN(n) || n < 0 ? 0 : n;
@@ -29,6 +37,26 @@ function parseNeeded(raw) {
 function isOpenStatus(raw) {
   const s = String(raw || '').trim().toLowerCase();
   return !s || s === 'open' || s === 'active';
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Inner Engineering completion as "May-2024", from "2024-05", "05/2024" or "May 2024". '' if unreadable or in the future. */
+function ieMonth(raw, at = Date.now()) {
+  const s = String(raw || '').trim().toLowerCase();
+  let year = 0;
+  let month = 0;
+  let m;
+  if ((m = s.match(/^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$/))) [, year, month] = m.map(Number);
+  else if ((m = s.match(/^(\d{1,2})[-/](\d{4})$/))) [, month, year] = m.map(Number);
+  else if ((m = s.match(/^([a-z]{3,9})[\s\-/.,']*(\d{4})$/))) {
+    month = MONTHS.findIndex((n) => n.toLowerCase() === m[1].slice(0, 3)) + 1;
+    year = Number(m[2]);
+  }
+  const next = new Date(at + TZ_OFFSET_MS);
+  const tooLate = year * 12 + month > next.getUTCFullYear() * 12 + next.getUTCMonth() + 1;
+  if (!(month >= 1 && month <= 12) || year < 1990 || tooLate) return '';
+  return `${MONTHS[month - 1]}-${year}`;
 }
 
 function createEventVolunteers({ db, listings, now = () => Date.now() }) {
@@ -181,13 +209,18 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
     const fromForm = origin === 'google-form';
     const walkIn = origin === 'walk-in';
     // Where the row came from: a team member, the sign-up form, or someone who turned up and checked in.
-    // Added from the attendance desk: the coordinator may not know the area.
     const atDesk = origin === 'attendance';
     const source = fromForm ? 'google-form' : walkIn ? 'walk-in' : atDesk ? 'attendance' : 'admin';
     if (!eventId) throw new Error('eventId required.');
     if (!name) throw new Error('Volunteer name required.');
-    if (!phone) throw new Error('A valid phone number is required.');
-    if (!area && !fromForm && !walkIn && !atDesk) throw new Error('Area of stay is required.');
+    if (!phone || (!fromForm && !walkIn && !mobile(data.phone))) throw new Error('Enter a valid phone number: a 10-digit mobile starting with 6, 7, 8 or 9.');
+    // Google Form answers and imported check-ins are taken as they come (turning them away
+    // would lose people). Everyone added by hand needs all the details; so does the live
+    // check-in form (see vjn-api.js).
+    const ieRaw = String((data && data.ieCompletion) || '').trim();
+    const ie = ieMonth(ieRaw, now());
+    if (!fromForm && !walkIn && !area) throw new Error('Area of stay is required.');
+    if (!fromForm && !walkIn && !ie) throw new Error('IE completion month and year are required.');
 
     const t = stamp();
     let need = needFor(eventId);
@@ -211,7 +244,7 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
     write({
       row_id: crypto.randomUUID(), kind: 'volunteer', event_id: eventId, event_title: need.event_title || '',
       volunteer_name: name, phone, volunteer_remarks: String((data && data.remarks) || ''), area_of_stay: area,
-      ie_completion: String((data && data.ieCompletion) || '').trim(),
+      ie_completion: ie || ieRaw,
       added_by: fromForm ? 'google-form' : walkIn ? 'walk-in' : (actor && actor.username) || '', attended: '', in_wa_group: 'no',
       invite_sent: 'no', source, checked_in: walkIn ? 'yes' : 'no', checked_in_at: walkIn ? ((data && data.at) || t) : '', updated_at: t,
     });
@@ -261,6 +294,11 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
     }
     if (data.remarks !== undefined) row.volunteer_remarks = String(data.remarks || '');
     if (data.area !== undefined) row.area_of_stay = String(data.area || '').trim();
+    if (data.ieCompletion !== undefined) {
+      const ie = ieMonth(data.ieCompletion, now());
+      if (!ie) throw new Error('IE completion month and year are required.');
+      row.ie_completion = ie;
+    }
     if (data.attended !== undefined) {
       const a = String(data.attended || '').toLowerCase();
       row.attended = a === 'yes' || a === 'no' ? a : '';
@@ -398,4 +436,4 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
   };
 }
 
-module.exports = { createEventVolunteers, digits };
+module.exports = { createEventVolunteers, digits, ieMonth, mobile };

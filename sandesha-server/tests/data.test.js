@@ -125,7 +125,7 @@ async function run() {
   await test('check-ins: marked on the volunteer row, walk-ins added, repeat does not duplicate', () => {
     const t = setup();
     t.listings.save('programs', '', { title: 'IE', volunteering_available: 'yes', volunteers_needed: '2', status: 'Open', startdate: '2026-11-10' });
-    t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha', phone: '91 99999 99999', area: 'JP Nagar' });
+    t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha', phone: '91 99999 99999', area: 'JP Nagar', ieCompletion: 'May-2024' });
     assert.strictEqual(t.ev.checkIn({ programId: '1', name: 'Asha', phone: '+919999999999' }).matched, true);
     let vols = t.ev.needs().items[0].volunteers;
     assert.strictEqual(vols[0].source, 'admin');
@@ -150,9 +150,9 @@ async function run() {
   await test('volunteers: add, duplicates, attendance, counts on the program', () => {
     const t = setup();
     t.listings.save('programs', '', { title: 'IE', volunteering_available: 'yes', volunteers_needed: '2', status: 'Open', startdate: '2026-11-10' });
-    assert.throws(() => t.ev.addVolunteer(admin, { eventId: '1', name: 'A', phone: '123', area: 'x' }), /valid phone/);
-    t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha', phone: '91 99999 99999', area: 'JP Nagar' });
-    assert.throws(() => t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha2', phone: '919999999999', area: 'x' }), /already/);
+    assert.throws(() => t.ev.addVolunteer(admin, { eventId: '1', name: 'A', phone: '123', area: 'x', ieCompletion: 'May-2024' }), /valid phone/);
+    t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha', phone: '91 99999 99999', area: 'JP Nagar', ieCompletion: 'May-2024' });
+    assert.throws(() => t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha2', phone: '919999999999', area: 'x', ieCompletion: 'May-2024' }), /already/);
     const needs = t.ev.needs();
     assert.strictEqual(needs.items[0].addedCount, 1);
     assert.strictEqual(needs.counts.unmet, 1);
@@ -197,7 +197,7 @@ async function run() {
   await test('attendance form: lands in event_vols only (checked in), never in website_inquiries', () => {
     const t = setup();
     t.listings.save('programs', '', { title: 'IE', volunteering_available: 'yes', volunteers_needed: '2', status: 'Open', startdate: '2026-11-10' });
-    const out = t.api.publicSubmit({ formType: 'volunteerAttendance', name: 'Asha', phone: '+919999999999', area: 'JP', programId: '1', programName: 'IE', consent: true });
+    const out = t.api.publicSubmit({ formType: 'volunteerAttendance', name: 'Asha', phone: '+919999999999', area: 'JP', ieCompletion: 'May-2024', programId: '1', programName: 'IE', consent: true });
     assert.deepStrictEqual(out, { success: true });
     const v = t.ev.needs().items[0].volunteers;
     assert.strictEqual(v.length, 1);
@@ -340,7 +340,7 @@ async function run() {
     t.listings.save('programs', '', { title: 'IE', volunteering_available: 'yes', volunteers_needed: '1', startdate: '2026-10-20', status: 'Open' });
     t.listings.list('programs'); // closes it
     t.ev.saveNeed(admin, { eventId: '1', handled: 'yes' });
-    t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha', phone: '9999999999', area: 'x' });
+    t.ev.addVolunteer(admin, { eventId: '1', name: 'Asha', phone: '9999999999', area: 'x', ieCompletion: 'May-2024' });
     t.listings.save('programs', '', { title: 'Soon', startdate: '2026-10-30', starttime: '18:00', status: 'Open' });
     const pushes = [];
     const r = createReminders({ db: t.db, ev: t.ev, listings: t.listings, notify: async (a, p) => { pushes.push([a, p.title]); }, now: () => t.clock.t });

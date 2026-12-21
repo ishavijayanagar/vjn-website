@@ -3,7 +3,7 @@
 const assert = require('assert');
 const { openDb } = require('../db');
 const { createListings } = require('../listings');
-const { createEventVolunteers } = require('../event-volunteers');
+const { createEventVolunteers, ieMonth } = require('../event-volunteers');
 const { createAttendance } = require('../attendance');
 
 (async () => {
@@ -39,7 +39,7 @@ const { createAttendance } = require('../attendance');
 
   // A program with nobody on it: the coordinator adds someone, marked present.
   const t = (await call('POST', 'link', { token: 'team', body: { id: today.id } })).body.token;
-  const add = { t, name: 'Ravi', phone: '9876543210', attended: 'yes' };
+  const add = { t, name: 'Ravi', phone: '9876543210', area: 'Vijayanagar', ieCompletion: '2024-05', attended: 'yes' };
   const first = (await call('POST', 'add', { body: add })).body;
   assert.ok(first.rowId && !first.existed);
   // Sent twice (offline retry): same person, no error.
@@ -49,6 +49,18 @@ const { createAttendance } = require('../attendance');
   assert.strictEqual(view.volunteers[0].attended, 'yes');
   assert.strictEqual(view.volunteers[0].phone, '••••••3210');
   assert.strictEqual((await call('GET', 'program', { token: 'team', query: { id: today.id } })).body.volunteers[0].phone, '9876543210');
+
+  assert.strictEqual(view.volunteers[0].ie, 'May-2024');
+  // All four details are required.
+  for (const missing of ['name', 'phone', 'area', 'ieCompletion']) {
+    const body = { ...add, phone: '9000000009', [missing]: '' };
+    assert.strictEqual((await call('POST', 'add', { body })).status, 400, missing);
+  }
+  for (const phone of ['12345', '5876543210', '19876543210', '9876543210123']) {
+    assert.strictEqual((await call('POST', 'add', { body: { ...add, phone } })).status, 400, phone);
+  }
+  assert.strictEqual(ieMonth('2099-01'), '');
+  assert.strictEqual(ieMonth('05/2024'), 'May-2024');
 
   // The link reaches only its own program and no team actions.
   assert.strictEqual((await call('GET', 'program', { query: { t, id: later.id } })).body.id, today.id);
@@ -62,7 +74,7 @@ const { createAttendance } = require('../attendance');
 
   // Before the day: may add, may not mark.
   const l = (await call('POST', 'link', { token: 'team', body: { id: later.id } })).body.token;
-  const early = (await call('POST', 'add', { body: { t: l, name: 'Meena', phone: '9123456780', attended: 'yes' } })).body;
+  const early = (await call('POST', 'add', { body: { t: l, name: 'Meena', phone: '9123456780', area: 'MC', ieCompletion: 'Jan 2023', attended: 'yes' } })).body;
   assert.strictEqual((await call('POST', 'mark', { body: { t: l, rowId: early.rowId, attended: 'yes' } })).status, 400);
   assert.strictEqual((await call('GET', 'program', { query: { t: l } })).body.volunteers[0].attended, '');
   // Cannot mark a row that belongs to another program.

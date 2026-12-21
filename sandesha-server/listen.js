@@ -3961,6 +3961,8 @@ const vjnPromos = createPromos({
 const vjnAttendance = createAttendance({
   db: vjnDb, ev: vjnEv, users: vjnUsers, secret: process.env.VJN_AUTH_SECRET || '', readBody: readRequestBody, jsonResponse,
   qr: QRCode, push, log,
+  waState: () => waLink.state,
+  readPhoto: (d) => vjnVolInterests.previewImage(d), // follows the admin's AI switch
   groups: () => (waLink.state === 'connected' && apiHandlers ? apiHandlers.groupDesk : null),
 });
 const vjnRoutes = createVjnRoutes({

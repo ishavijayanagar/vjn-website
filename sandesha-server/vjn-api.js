@@ -199,6 +199,9 @@ function createVjnApi({ listings, content, inquiries, ev, volInterests = null, v
     if (!PUBLIC_FORMS.includes(type)) return undefined;
     if (type === 'volunteerAttendance') {
       // A check-in lives in event_vols only (marked on the volunteer's row, or added as a walk-in).
+      for (const [field, label] of [['name', 'Name'], ['area', 'Area of stay'], ['ieCompletion', 'IE completion month and year']]) {
+        if (!String(data[field] || '').trim()) throw new HttpError(400, `${label} is required.`);
+      }
       const r = ev.checkIn(data);
       if (r.error) throw new HttpError(400, r.error);
       if (!r.matched && !r.added) throw new HttpError(400, 'A program and a phone number are required.');

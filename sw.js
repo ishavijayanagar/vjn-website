@@ -1,4 +1,4 @@
-const CACHE_NAME = "isha-vjn-v200";
+const CACHE_NAME = "isha-vjn-v218";
 // Only unversioned files here: pages ask for "style.css?v=…" and each of
 // those is cached the first time it is fetched (see the fetch handler).
 const PRECACHE = [
@@ -7,8 +7,9 @@ const PRECACHE = [
   "./programs.html",
   "./volunteering.html",
   "./attendance.html",
-  "./attendance.css?v=1",
-  "./attendance.js?v=1",
+  "./attendance.css?v=19",
+  "./attendance.js?v=19",
+  "./attendance-login.js?v=2",
   "./detail.html",
   "./config.js",
   "./public-data.js",

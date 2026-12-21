@@ -17,6 +17,8 @@
   };
 
   var token = store.get("att_token", "");
+  var user = store.get("att_user", null);
+  var found = []; // people read from a file or photo, waiting to be added
   var QKEY = "att_queue" + (LINK ? "_" + LINK.slice(-16) : "");
   var CACHE = LINK ? "att_link_" + LINK.slice(-16) : "att_programs";
   var tab = TEAM ? "todo" : "roster";
@@ -30,6 +32,30 @@
     });
   }
   function digits(s) { return String(s || "").replace(/\D/g, "").slice(-10); }
+  /* A 10-digit Indian mobile, with or without 0 or 91 in front; "" for anything else. */
+  function mobile(s) {
+    var d = String(s || "").replace(/\D/g, "");
+    if (d.length === 12 && d.slice(0, 2) === "91") d = d.slice(2);
+    else if (d.length === 11 && d.charAt(0) === "0") d = d.slice(1);
+    return /^[6-9]\d{9}$/.test(d) ? d : "";
+  }
+  var BAD_MOBILE = "Enter a 10-digit mobile number starting with 6, 7, 8 or 9.";
+
+  /* The message sits right under the number it is about. */
+  function checkPhone(input) {
+    var bad = !!input.value.trim() && !mobile(input.value);
+    var note = input.nextElementSibling;
+    if (!note || note.className !== "field-err") {
+      if (!bad) { input.removeAttribute("aria-invalid"); return; }
+      note = document.createElement("small");
+      note.className = "field-err";
+      note.setAttribute("role", "alert");
+      input.parentNode.insertBefore(note, input.nextSibling);
+    }
+    note.textContent = bad ? BAD_MOBILE : "";
+    input.setAttribute("aria-invalid", String(bad));
+  }
+
   function dateLabel(p) {
     var fmt = function (d) {
       return d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
@@ -45,6 +71,13 @@
   function toast(msg) {
     var el = $("toast");
     el.textContent = msg;
+    // Top layer: stays at the bottom of the screen, above any open popup. Re-shown so it lands on top.
+    if (el.showPopover) {
+      if (el.matches(":popover-open") && $("modal").open) el.hidePopover();
+      if (!el.matches(":popover-open")) el.showPopover();
+      el.classList.toggle("low", $("nav").hidden);
+      void el.offsetWidth;
+    }
     el.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove("show"); }, 3200);
@@ -52,7 +85,7 @@
 
   /* ── Server ── */
 
-  function call(path, body, params) {
+  function call(path, body, params, wait) {
     var url = API + path;
     var qs = new URLSearchParams(params || {});
     if (LINK && !body) qs.set("t", LINK);
@@ -62,7 +95,7 @@
     if (TEAM && token) headers.Authorization = "Bearer " + token;
     if (body && LINK) body = Object.assign({ t: LINK }, body);
     var ctl = new AbortController();
-    var timer = setTimeout(function () { ctl.abort(); }, 15000);
+    var timer = setTimeout(function () { ctl.abort(); }, wait || 15000);
     return fetch(url, { method: body ? "POST" : "GET", headers: headers, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal })
       .then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (data) {
@@ -135,10 +168,12 @@
   function withPending(roster) {
     queue.forEach(function (q) {
       if (q.body.id && q.body.id !== roster.id) return;
-      if (q.path === "/attendance/mark") {
+      if (q.path === "/attendance/details") {
+        roster.volunteers.forEach(function (v) { if (v.rowId === q.body.rowId) { v.area = q.body.area; v.ie = q.body.ieCompletion; } });
+      } else if (q.path === "/attendance/mark") {
         roster.volunteers.forEach(function (v) { if (v.rowId === q.body.rowId) v.attended = q.body.attended; });
       } else if (q.path === "/attendance/add" && !roster.volunteers.some(function (v) { return digits(v.phone) === q.body.phone; })) {
-        roster.volunteers.push({ rowId: "tmp-" + q.body.phone, name: q.body.name, area: q.body.area, phone: q.body.phone, attended: q.body.attended, tag: "" });
+        roster.volunteers.push({ rowId: "tmp-" + q.body.phone, name: q.body.name, area: q.body.area, ie: q.body.ieCompletion, phone: q.body.phone, attended: q.body.attended, tag: "" });
       }
     });
     return roster;
@@ -150,7 +185,7 @@
     return call("/attendance/programs").then(function (data) {
       programs = data.items;
       store.set(CACHE, programs);
-      if (!current && tab !== "me") render();
+      if (!current) render();
     }).catch(failed);
   }
 
@@ -173,7 +208,7 @@
     query = "";
     history.pushState({ program: id }, "");
     render();
-    window.scrollTo(0, 0);
+    $("view").scrollTop = 0;
     loadRoster(id);
   }
 
@@ -185,13 +220,35 @@
     loadPrograms();
   });
 
+  /* ── WhatsApp status (top right) ── */
+
+  var waTimer;
+  function showWa(state) {
+    $("wa").dataset.state = state;
+    $("wa").title = "WhatsApp " + state;
+    $("waText").textContent = state.charAt(0).toUpperCase() + state.slice(1);
+  }
+  function checkWa() {
+    clearTimeout(waTimer);
+    if (document.hidden) return;
+    call("/attendance/status")
+      .then(function (data) { return data.whatsapp; }, function () { return "offline"; })
+      .then(function (state) {
+        showWa(state);
+        clearTimeout(waTimer);
+        waTimer = setTimeout(checkWa, state === "connecting" ? 4000 : 20000);
+      });
+  }
+  document.addEventListener("visibilitychange", checkWa);
+  window.addEventListener("online", checkWa);
+  window.addEventListener("offline", function () { showWa("offline"); });
+
   /* ── Screens ── */
 
   var ICONS = {
     todo: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
     soon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     done: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
-    me: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9"/><path d="M10 21h4"/>',
     roster: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     add: '<path d="M12 5v14M5 12h14"/>',
     qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2z"/>',
@@ -199,21 +256,49 @@
     share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
   };
 
+  function placePill(jump) {
+    var pill = $("nav").querySelector(".nav-pill"), on = $("nav").querySelector("[aria-current]");
+    if (!pill || !on) return;
+    if (jump) pill.style.transition = "none";
+    pill.style.width = on.offsetWidth + "px";
+    pill.style.transform = "translateX(" + on.offsetLeft + "px)";
+    if (jump) { void pill.offsetWidth; pill.style.transition = ""; }
+  }
+  window.addEventListener("resize", function () { placePill(true); });
+
   function renderNav() {
     var items = current
       ? [["roster", "List"], ["add", "Add"], TEAM ? ["share", "Share"] : ["qr", "QR"], ["summary", "Summary"]]
-      : [["todo", "To mark"], ["soon", "Upcoming"], ["done", "Done"], ["me", "Reminders"]];
-    $("nav").innerHTML = items.map(function (it) {
-      var on = current ? it[0] === "roster" : it[0] === tab;
-      return '<button type="button" data-nav="' + it[0] + '"' + (on ? ' aria-current="page"' : "") + '><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[it[0]] + "</svg>" + it[1] + "</button>";
-    }).join("");
-    $("nav").hidden = false;
+      : [["todo", "To mark"], ["soon", "Upcoming"], ["done", "Done"]];
+    var nav = $("nav"), keys = items.map(function (it) { return it[0]; }).join();
+    // Keep the same buttons between tabs, so the selector can slide instead of being redrawn.
+    var fresh = nav.hidden || nav.dataset.keys !== keys;
+    if (fresh) {
+      nav.dataset.keys = keys;
+      nav.innerHTML = '<span class="nav-pill" aria-hidden="true"></span>' + items.map(function (it) {
+        return '<button type="button" data-nav="' + it[0] + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[it[0]] + "</svg>" + it[1] + "</button>";
+      }).join("");
+    }
+    var selected = current ? "roster" : tab;
+    nav.querySelectorAll("button").forEach(function (b) {
+      if (b.dataset.nav === selected) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
+    nav.hidden = false;
+    placePill(fresh);
   }
+
+  // A hairline under the header once the list has moved beneath it.
+  $("view").addEventListener("scroll", function () {
+    document.querySelector(".top").classList.toggle("scrolled", $("view").scrollTop > 2);
+  }, { passive: true });
 
   function header(title, sub, back) {
     $("title").textContent = title;
     $("subtitle").textContent = sub || "";
     $("back").hidden = !back;
+    $("today").textContent = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+    paintMe();
   }
 
   function progress(marked, total) {
@@ -231,9 +316,9 @@
     });
     $("view").innerHTML = list.length ? list.map(function (p) {
       var marked = p.present + p.absent;
-      return '<article class="card"><button type="button" class="card-open" data-open="' + esc(p.id) + '"><h3>' + esc(p.title) + '</h3><p class="meta">' + esc(dateLabel(p)) + "</p>" +
-        progress(marked, p.total) + '<p class="meta">' + (p.total ? marked + " of " + p.total + " marked" : "No volunteers yet — tap to add") + "</p></button>" +
-        '<div class="btn-row"><button type="button" class="btn" data-share="' + esc(p.id) + '">Share with coordinator</button></div></article>';
+      return '<article class="card"><button type="button" class="card-share" data-share="' + esc(p.id) + '" aria-label="Share ' + esc(p.title) + ' with its coordinator"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.share + "</svg></button>" +
+        '<button type="button" class="card-open" data-open="' + esc(p.id) + '"><h3>' + esc(p.title) + '</h3><p class="meta">' + esc(dateLabel(p)) + "</p>" +
+        progress(marked, p.total) + '<p class="meta">' + (p.total ? marked + " of " + p.total + " marked" : "No volunteers yet — tap to add") + "</p></button></article>";
     }).join("") : '<p class="empty">' + (tab === "todo" ? "All caught up. Nothing to mark." : tab === "soon" ? "No upcoming programs." : "Nothing finished yet.") + "</p>";
   }
 
@@ -247,7 +332,8 @@
         esc(waLink("Namaskaram " + v.name + " 🙏 We missed you at " + current.title + ".", digits(v.phone))) + '">WhatsApp</a></div>'
       : "";
     return '<div class="row"><div class="who"><b>' + esc(v.name) + (v.tag ? '<em class="tag">' + esc(v.tag) + "</em>" : "") + "</b><span>" + esc(sub) +
-      (v.checkedIn ? " · checked in" : "") + '</span></div><div class="mark">' + btn("yes", "Present", "yes") + btn("no", "Absent", "no") + "</div>" + contact + "</div>";
+      (v.checkedIn ? " · checked in" : "") + '</span>' +
+      (v.area && v.ie || String(v.rowId).indexOf("tmp-") === 0 ? "" : '<button type="button" class="missing" data-details="' + esc(v.rowId) + '">Add missing details</button>') + '</div><div class="mark">' + btn("yes", "Present", "yes") + btn("no", "Absent", "no") + "</div>" + contact + "</div>";
   }
 
   function renderRows() {
@@ -280,19 +366,51 @@
     renderRows();
   }
 
-  function renderMe() {
-    header("Reminders", "Get told when attendance is pending", false);
-    var on = window.Notification && Notification.permission === "granted" && store.get("att_push", false);
-    $("view").innerHTML = '<div class="card"><h3>' + (on ? "Reminders are on" : "Reminders are off") + '</h3><p class="meta">One notification a day, while a program from the last week is still not marked.</p>' +
-      '<div class="btn-row"><button type="button" class="btn primary" data-act="remind">' + (on ? "Turn on again" : "Turn on reminders") + "</button></div></div>" +
-      '<div class="btn-row"><button type="button" class="btn" data-act="signout">Sign out</button></div>';
+  function remindersOn() {
+    return !!(window.Notification && Notification.permission === "granted" && store.get("att_push", false));
   }
 
-  function renderLogin(error) {
+  // The person's name without the team word: "Ravi Attendance" is just "Ravi".
+  function personName() { return String((user && user.displayName) || "").replace(/[\s\-_(]*\battend(ance|ence)?\b\)?\s*$/i, "").trim(); }
+  function myName() { return personName() || "Me"; }
+
+  /* How shared messages are signed. A coordinator's link has nobody signed in. */
+  function signOff() {
+    var name = TEAM && personName();
+    return "\n\nPranam" + (name ? ",\n" + name : "");
+  }
+
+  /* Who is signed in, top right. */
+  // WhatsApp status, then the avatar. Without a sign-in only the status shows.
+  function paintMe() {
+    var on = !!(TEAM && token);
+    $("me").disabled = !on;
+    $("meInitial").hidden = !on;
+    $("meInitial").textContent = myName().charAt(0).toUpperCase();
+    if (on) $("me").setAttribute("aria-label", "Your account, " + myName());
+    else $("me").removeAttribute("aria-label");
+  }
+
+  function keepSession(data) {
+    token = data.token;
+    store.set("att_token", token);
+    if (data.user) { user = data.user; store.set("att_user", user); }
+  }
+
+  // A small menu under the avatar. Tapping outside (or Esc) closes it.
+  function fillModal() {
+    var on = remindersOn();
+    $("modal").innerHTML =
+      '<h2 id="modalTitle">' + esc(myName()) + "</h2>" +
+      '<button type="button" class="pop-row" data-act="remind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg>Reminders<span class="' + (on ? "is-on" : "is-off") + '">' + (on ? "On" : "Turn on") + "</span></button>" +
+      '<button type="button" class="pop-row danger" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg>Sign out</button>';
+  }
+
+  function renderLogin(error, rise) {
     header("Attendance", "Sign in once; this phone stays signed in", false);
     $("nav").hidden = true;
-    $("view").innerHTML = '<form class="card" id="login"><label class="field">Team<select name="role"><option value="attendance">Attendance</option><option value="nurturing">Nurturing</option><option value="admin">Admin</option></select></label>' +
-      '<label class="field">Password<input type="password" name="password" autocomplete="current-password" required/></label>' +
+    $("view").innerHTML = '<form class="login-drawer' + (rise ? " rise" : "") + '" id="login"><label class="field">Team<select name="role"><option value="attendance">Attendance</option><option value="nurturing">Nurturing</option><option value="admin">Admin</option></select></label>' +
+      '<label class="field">Password<span class="pw"><input type="password" name="password" autocomplete="current-password" required/><button type="button" data-act="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>' +
       '<p class="error" role="alert">' + esc(error || "") + '</p><button class="btn primary wide">Sign in</button></form>';
   }
 
@@ -300,7 +418,7 @@
     if (TEAM && !token) return renderLogin();
     if (current) { renderRoster(); renderNav(); return; }
     if (!TEAM) { header("Attendance", "", false); $("view").innerHTML = '<p class="empty">Loading…</p>'; return; }
-    if (tab === "me") renderMe(); else renderList();
+    renderList();
     renderNav();
   }
 
@@ -323,13 +441,128 @@
     if (opener && opener.isConnected) opener.focus();
   }
 
+  /* "May-2024" → "2024-05", for a month field. */
+  function monthValue(ie) {
+    var m = /^([A-Za-z]{3})-(\d{4})$/.exec(ie || "");
+    var i = m ? "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(m[1]) : -1;
+    return i < 0 ? "" : m[2] + "-" + ("0" + (i / 3 + 1)).slice(-2);
+  }
+  function monthNow() { return new Date().toISOString().slice(0, 7); }
+  function ieField(value) {
+    return '<label class="field">IE completion (month and year)<input name="ie" type="month" placeholder="YYYY-MM" max="' + monthNow() + '" value="' + esc(monthValue(value)) + '" required/></label>';
+  }
+  /* Browsers without a month picker show a text box, so check what was typed. */
+  function goodMonth(v) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(v) && v <= monthNow(); }
+
+  function detailsSheet(v) {
+    openSheet("Details for " + v.name, '<form id="detailsForm" data-row="' + esc(v.rowId) + '">' + ieField(v.ie) +
+      '<label class="field">Area of stay<input name="area" value="' + esc(v.area) + '" required/></label><p class="error" role="alert"></p><button class="btn primary wide">Save</button></form>');
+  }
+
+  function submitDetails(form) {
+    var ie = form.elements.ie.value.trim(), area = form.elements.area.value.trim();
+    var error = form.querySelector(".error");
+    if (!goodMonth(ie)) { error.textContent = "Enter the IE month as YYYY-MM, for example 2024-05."; return; }
+    if (!area) { error.textContent = "Enter their area of stay."; return; }
+    var rowId = form.dataset.row;
+    current.volunteers.forEach(function (v) { if (v.rowId === rowId) { v.area = area; v.ie = ie; } });
+    closeSheet();
+    renderRows();
+    enqueue("/attendance/details", { id: current.id, rowId: rowId, area: area, ieCompletion: ie });
+  }
+
   function addSheet() {
-    openSheet("Add volunteer", '<form id="addForm" autocomplete="off">' +
+    openSheet("Add volunteer", '<div class="upload"><button type="button" class="btn" data-pick="listFile">Upload a list</button><button type="button" class="btn" data-pick="photoFile">✦ Read a photo (AI)</button></div>' +
+      '<input type="file" id="listFile" accept=".csv,.txt,.tsv,text/plain,text/csv"/><input type="file" id="photoFile" accept="image/*"/>' +
+      '<p class="error" id="readState" role="status"></p><form id="addForm" autocomplete="off">' +
       '<label class="field">Mobile number<input name="phone" type="tel" inputmode="numeric" maxlength="16" required/></label>' +
       '<label class="field">Name<input name="name" required/></label><div id="hints"></div>' +
-      '<label class="field">Area<input name="area"/></label><p class="error" role="alert"></p>' +
+      ieField("") + '<label class="field">Area of stay<input name="area" required/></label><p class="error" role="alert"></p>' +
       '<button class="btn primary wide">' + (current.canMark ? "Add and mark present" : "Add to the list") + "</button></form>");
-    $("sheetBody").querySelector("input").focus();
+    $("addForm").elements.phone.focus();
+  }
+
+  /* A phone photo is shrunk before it is sent. */
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        resolve({ base64: c.toDataURL("image/jpeg", 0.85).split(",")[1], mimeType: "image/jpeg" });
+      };
+      img.onerror = function () { reject(Object.assign(new Error("That photo could not be opened."), { status: 400 })); };
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  function readFile(input) {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var photo = input.id === "photoFile";
+    var state = $("readState");
+    var id = current.id;
+    state.textContent = photo ? "Reading the photo… this can take a minute." : "Reading the file…";
+    (photo ? shrink(file) : file.text().then(function (text) { return { text: text }; }))
+      .then(function (body) {
+        return call("/attendance/read", Object.assign({ id: id }, body), null, photo ? 100000 : 15000);
+      })
+      .then(function (data) {
+        if (!current || current.id !== id || !state.isConnected) return;
+        found = data.rows;
+        reviewSheet();
+      })
+      .catch(function (err) {
+        state.textContent = err.status ? err.message : "You need network to read a list.";
+        input.value = "";
+      });
+  }
+
+  function reviewSheet() {
+    var listed = current.volunteers.map(function (v) { return TEAM ? digits(v.phone) : ""; });
+    var cell = function (name, label, value, type) {
+      var input = '<input name="' + name + '" type="' + (type || "text") + '" placeholder="' + label + '" aria-label="' + label + '" value="' + esc(value) + '"/>';
+      // A month box shows only dashes when empty, so it needs a caption.
+      return type === "month" ? '<label class="cap">IE completion' + input + "</label>" : input;
+    };
+    openSheet("Check and add", '<form id="listForm" novalidate><p class="meta">All four details are needed. Fill in anything missing.</p>' + found.map(function (p, i) {
+      var already = p.phone && listed.indexOf(p.phone) >= 0;
+      return '<fieldset class="person" data-i="' + i + '"><label class="pick"><input type="checkbox" name="row"' + (already ? "" : " checked") + "/><span>" +
+        esc(p.name || "(no name)") + (already ? "<small>Already on the list</small>" : "") + '</span></label><div class="cells">' +
+        cell("pname", "Name", p.name) + cell("phone", "Mobile number", p.phone, "tel") + cell("ie", "IE month (YYYY-MM)", monthValue(p.ie), "month") + cell("area", "Area", p.area) + "</div></fieldset>";
+    }).join("") + '<p class="error" role="alert"></p><button class="btn primary wide">' + (current.canMark ? "Add and mark present" : "Add to the list") + "</button></form>");
+  }
+
+  function addPerson(body) {
+    current.volunteers.push({ rowId: "tmp-" + body.phone, name: body.name, area: body.area, ie: body.ieCompletion, phone: TEAM ? body.phone : "••••••" + body.phone.slice(-4), attended: body.attended, tag: "" });
+    enqueue("/attendance/add", body);
+  }
+
+  function submitList(form) {
+    var error = form.querySelector(".error");
+    var bad = null;
+    var picked = [].slice.call(form.querySelectorAll(".person")).filter(function (box) { return box.querySelector('[name="row"]').checked; }).map(function (box) {
+      var get = function (n) { return box.querySelector('[name="' + n + '"]').value.trim(); };
+      var p = { name: get("pname"), phone: mobile(get("phone")), ie: get("ie"), area: get("area") };
+      if (!bad && !(p.name && p.area && p.phone && goodMonth(p.ie))) bad = box;
+      checkPhone(box.querySelector('[name="phone"]'));
+      return p;
+    });
+    if (!picked.length) { error.textContent = "Tick at least one person."; return; }
+    if (bad) {
+      error.textContent = "Fill in all four details, or untick that person.";
+      bad.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    closeSheet();
+    picked.forEach(function (p) {
+      addPerson({ id: current.id, phone: p.phone, name: p.name, area: p.area, ieCompletion: p.ie, attended: current.canMark ? "yes" : "" });
+    });
+    renderRows();
+    toast(picked.length + " added");
   }
 
   var hintTimer;
@@ -346,6 +579,7 @@
         if (input.name === "phone" && q.length === 10 && data.items.length === 1) {
           if (!form.elements.name.value) form.elements.name.value = data.items[0].name;
           if (!form.elements.area.value) form.elements.area.value = data.items[0].area;
+          if (!form.elements.ie.value) form.elements.ie.value = monthValue(data.items[0].ie);
           return;
         }
         $("hints").innerHTML = data.items.map(function (p) {
@@ -357,26 +591,29 @@
 
   function submitAdd(form) {
     var f = form.elements;
-    var phone = digits(f.phone.value);
+    var phone = mobile(f.phone.value);
     var error = form.querySelector(".error");
-    if (!/^[6-9]\d{9}$/.test(phone)) { error.textContent = "Enter a 10-digit mobile number, for example 98765 43210."; f.phone.focus(); return; }
+    if (!phone) { error.textContent = ""; checkPhone(f.phone); if (!f.phone.value.trim()) error.textContent = BAD_MOBILE; f.phone.focus(); return; }
     if (current.volunteers.some(function (v) { return TEAM && digits(v.phone) === phone; })) { error.textContent = "That number is already on the list."; return; }
+    var ie = f.ie.value.trim(), area = f.area.value.trim(), name = f.name.value.trim();
+    if (!name) { error.textContent = "Enter their name."; f.name.focus(); return; }
+    if (!goodMonth(ie)) { error.textContent = "Enter the IE month as YYYY-MM, for example 2024-05."; f.ie.focus(); return; }
+    if (!area) { error.textContent = "Enter their area of stay."; f.area.focus(); return; }
     var attended = current.canMark ? "yes" : "";
-    var body = { id: current.id, phone: phone, name: f.name.value.trim(), area: f.area.value.trim(), attended: attended };
-    current.volunteers.push({ rowId: "tmp-" + phone, name: body.name, area: body.area, phone: TEAM ? phone : "••••••" + phone.slice(-4), attended: attended, tag: "" });
+    var body = { id: current.id, phone: phone, name: name, area: area, ieCompletion: ie, attended: attended };
     closeSheet();
+    addPerson(body);
     renderRows();
     toast(body.name + " added");
-    enqueue("/attendance/add", body);
   }
 
   function shareSheet(p) {
-    openSheet("Share — " + p.title, '<p class="meta">The coordinator can mark and add volunteers for this program only, without signing in.</p><p class="meta" id="shareState">Making the link…</p><div id="shareBody"></div>');
+    openSheet("Share — " + p.title, '<p class="meta" id="shareState">Making the link…</p><div id="shareBody"></div>');
     call("/attendance/link", { id: p.id }).then(function (data) {
       if (!$("shareBody")) return;
       var url = new URL("attendance.html?t=" + data.token, location.href).href;
       var until = new Date(data.expiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-      var text = "Namaskaram 🙏\nPlease mark attendance for *" + p.title + "* (" + dateLabel(p) + ").\n" + url + "\nThe link works until " + until + ".";
+      var text = "Namaskaram 🙏\nPlease mark attendance for *" + p.title + "* (" + dateLabel(p) + ").\n" + url + "\nThe link works until " + until + "." + signOff();
       $("shareState").textContent = "Works until " + until + ".";
       $("shareBody").innerHTML = '<div class="btn-row"><a class="btn primary" target="_blank" rel="noopener" href="' + esc(waLink(text)) + '">Send on WhatsApp</a></div>' +
         '<div class="btn-row"><button type="button" class="btn" data-copy="' + esc(url) + '">Copy link</button>' +
@@ -385,12 +622,65 @@
     }).catch(function (err) { if ($("shareState")) $("shareState").textContent = err.status ? err.message : "You need network to make a link."; });
   }
 
+  var qrCard = null; // { file, title, url } of the code on screen
+
+  /* One picture with the program's name above the code, so a printed or forwarded copy says what it is for. */
+  function qrPoster(src, title, when) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () {
+        var c = document.createElement("canvas");
+        var g = c.getContext("2d");
+        var W = 600, font = "600 38px Georgia, serif";
+        g.font = font;
+        var lines = [""];
+        title.split(/\s+/).forEach(function (word) {
+          var next = (lines[lines.length - 1] + " " + word).trim();
+          if (g.measureText(next).width > W - 60 && lines[lines.length - 1]) lines.push(word);
+          else lines[lines.length - 1] = next;
+        });
+        var top = 40 + lines.length * 48 + 34;
+        c.width = W; c.height = top + 520 + 56;
+        g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+        g.textAlign = "center";
+        g.fillStyle = "#4a3527"; g.font = font;
+        lines.forEach(function (line, i) { g.fillText(line, W / 2, 68 + i * 48, W - 40); });
+        g.fillStyle = "#5f574d"; g.font = "24px system-ui, sans-serif";
+        g.fillText(when, W / 2, top - 8);
+        g.drawImage(img, 40, top, 520, 520);
+        g.fillText("Scan to mark your attendance", W / 2, top + 552);
+        resolve(c.toDataURL("image/png"));
+      };
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
   function qrSheet(id) {
+    var p = (current && current.id === id ? current : programs.filter(function (x) { return x.id === id; })[0]) || {};
     var url = new URL("volunteer-attendance.html?program=" + encodeURIComponent(id), location.href).href;
-    openSheet("Scan to check in", '<p class="meta">Volunteers scan this at the venue, on the day, and check themselves in.</p><div id="qrBox"><p class="empty">Making the code…</p></div>');
-    call("/attendance/qr", null, { url: url }).then(function (data) {
-      if ($("qrBox")) $("qrBox").innerHTML = '<img class="qr" alt="Check-in QR code" src="' + esc(data.image) + '"/><div class="btn-row"><a class="btn" download="check-in-qr.png" href="' + esc(data.image) + '">Save image</a></div>';
-    }).catch(function () { if ($("qrBox")) $("qrBox").innerHTML = '<p class="error">You need network to show the code.</p>'; });
+    qrCard = null;
+    openSheet("Venue QR", '<p class="meta">Volunteers scan this on the day and check themselves in.</p><div id="qrBox"><p class="empty">Making the code…</p></div>');
+    call("/attendance/qr", null, { url: url })
+      .then(function (data) { return qrPoster(data.image, p.title || "Program", dateLabel(p)); })
+      .then(function (poster) {
+        if (!$("qrBox")) return;
+        var bytes = Uint8Array.from(atob(poster.split(",")[1]), function (c) { return c.charCodeAt(0); });
+        qrCard = { file: new File([bytes], "check-in-qr.png", { type: "image/png" }), title: p.title || "Program", url: url };
+        $("qrBox").innerHTML = '<img class="qr" alt="Check-in QR code for ' + esc(p.title) + '" src="' + poster + '"/>' +
+          '<div class="btn-row"><button type="button" class="btn primary" data-act="share-qr">Share</button><a class="btn" download="check-in-qr.png" href="' + poster + '">Save image</a></div>';
+      })
+      .catch(function () { if ($("qrBox")) $("qrBox").innerHTML = '<p class="error">You need network to show the code.</p>'; });
+  }
+
+  /* The phone's own share menu with the picture; where there is none, WhatsApp with the link. */
+  function shareQr() {
+    if (!qrCard) return;
+    var text = "Check in for " + qrCard.title + ": " + qrCard.url + signOff();
+    var data = { files: [qrCard.file], title: qrCard.title, text: text };
+    if (navigator.canShare && navigator.canShare(data)) {
+      navigator.share(data).catch(function (err) { if (err.name !== "AbortError") toast("Could not share. Save the image instead."); });
+    } else window.open(waLink(text), "_blank", "noopener");
   }
 
   function sendSummary() {
@@ -444,30 +734,38 @@
 
   function turnOnReminders() {
     if (!("serviceWorker" in navigator) || !window.PushManager) { toast("This browser cannot show reminders. On iPhone, add this page to the Home Screen first."); return; }
+    toast("Turning reminders on…");
     Notification.requestPermission().then(function (perm) {
       if (perm !== "granted") throw new Error("Notifications are blocked. Allow them in the browser settings.");
       return navigator.serviceWorker.register("sw.js").then(function () { return navigator.serviceWorker.ready; });
     }).then(function (reg) {
-      return call("/push/vapid-public-key").then(function (data) {
+      return call("/attendance/push-key").then(function (data) {
         var raw = atob((data.key + "===".slice((data.key.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
         var key = Uint8Array.from(raw, function (c) { return c.charCodeAt(0); });
-        return reg.pushManager.getSubscription().then(function (sub) { return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); });
+        var subscribe = reg.pushManager.getSubscription().then(function (sub) { return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); });
+        // Some browsers never answer: say so rather than sit there.
+        var slow = new Promise(function (_, reject) {
+          setTimeout(function () { reject(new Error("This browser did not turn notifications on. Try Chrome, and check your network.")); }, 20000);
+        });
+        return Promise.race([subscribe, slow]);
       });
     }).then(function (sub) {
       return call("/attendance/subscribe", { subscription: sub.toJSON() });
-    }).then(function () {
+    }).then(function (data) {
       store.set("att_push", true);
-      toast("Reminders are on");
+      if ($("modal").open) fillModal();
+      toast(data.delivered ? "Reminders are on — a test notification was sent" : "Saved, but the test notification could not be sent");
       render();
     }).catch(function (err) { toast(err.message); });
   }
 
   function signOut() {
     // Names and numbers do not stay on a signed-out phone.
-    Object.keys(localStorage).forEach(function (k) { if (/^att_(roster_|programs|token|push)/.test(k)) store.del(k); });
-    token = ""; current = null; programs = [];
+    Object.keys(localStorage).forEach(function (k) { if (/^att_(roster_|programs|token|push|user)/.test(k)) store.del(k); });
+    token = ""; user = null; current = null; programs = [];
     closeSheet();
-    renderLogin();
+    $("modal").close();
+    renderLogin("", true);
   }
 
   /* ── Events ── */
@@ -485,7 +783,17 @@
     var d = el.dataset;
     if (el.id === "scrim" || d.act === "close") closeSheet();
     else if (el.id === "back") history.back();
+    else if (el.id === "me") { fillModal(); $("modal").showModal(); }
+    else if (d.act === "close-modal") $("modal").close();
+    else if (d.act === "eye") {
+      var pw = el.parentNode.querySelector("input"), show = pw.type === "password";
+      pw.type = show ? "text" : "password";
+      el.setAttribute("aria-pressed", String(show));
+      el.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    }
     else if (d.open) openProgram(d.open);
+    else if (d.pick) $(d.pick).click();
+    else if (d.details) detailsSheet(current.volunteers.filter(function (x) { return x.rowId === d.details; })[0]);
     else if (d.share) shareSheet(programs.filter(function (p) { return p.id === d.share; })[0]);
     else if (d.mark) {
       var row = current.volunteers.filter(function (x) { return x.rowId === d.mark; })[0];
@@ -506,22 +814,40 @@
         else if (d.nav === "share") shareSheet(current);
         else if (d.nav === "qr") qrSheet(current.id);
         else if (d.nav === "summary") sendSummary();
-        else window.scrollTo(0, 0);
-      } else { tab = d.nav; render(); window.scrollTo(0, 0); }
+        else $("view").scrollTo(0, 0);
+      } else { tab = d.nav; render(); $("view").scrollTop = 0; }
     } else if (d.qr) qrSheet(d.qr);
+    else if (d.act === "share-qr") shareQr();
     else if (d.copy) navigator.clipboard.writeText(d.copy).then(function () { toast("Link copied"); }, function () { toast("Could not copy"); });
     else if (d.stop) {
       call("/attendance/link", { id: d.stop, stop: true }).then(function () { closeSheet(); toast("Links sent earlier no longer work"); }).catch(failed);
     } else if (d.hint) {
       var p = JSON.parse(d.hint), f = $("addForm").elements;
-      f.phone.value = p.phone; f.name.value = p.name; f.area.value = p.area;
+      f.phone.value = p.phone; f.name.value = p.name; f.area.value = p.area; f.ie.value = monthValue(p.ie);
       $("hints").innerHTML = "";
     }
   });
 
   document.addEventListener("input", function (e) {
+    // Once a number is flagged, the message clears as soon as it is right.
+    if (e.target.name === "phone" && e.target.getAttribute("aria-invalid")) checkPhone(e.target);
     if (e.target.id === "find") { query = e.target.value; renderRows(); }
-    else if (e.target.form && e.target.form.id === "addForm" && e.target.name !== "area") suggest(e.target);
+    else if (e.target.form && e.target.form.id === "addForm" && (e.target.name === "phone" || e.target.name === "name")) suggest(e.target);
+  });
+
+  // A tap on the dimmed area (the dialog itself, not what is inside) closes it.
+  $("modal").addEventListener("click", function (e) {
+    var r = this.getBoundingClientRect();
+    if (e.target === this && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) this.close();
+  });
+
+  document.addEventListener("change", function (e) {
+    if (e.target.type === "file") readFile(e.target);
+  });
+
+  // Checked on leaving the field, never while first typing it.
+  document.addEventListener("focusout", function (e) {
+    if (e.target.name === "phone" && e.target.form) checkPhone(e.target);
   });
 
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSheet(); });
@@ -531,18 +857,31 @@
     var form = e.target;
     if (form.id === "addForm") submitAdd(form);
     else if (form.id === "groupForm") submitGroup(form);
+    else if (form.id === "listForm") submitList(form);
+    else if (form.id === "detailsForm") submitDetails(form);
     else if (form.id === "login") {
       var button = form.querySelector("button");
       button.disabled = true;
+      var slow = setTimeout(function () { button.textContent = "Signing in…"; }, 300);
       call("/vjn/login", { role: form.elements.role.value, password: form.elements.password.value }).then(function (data) {
-        token = data.token;
-        store.set("att_token", token);
+        clearTimeout(slow);
+        keepSession(data);
         render();
         loadPrograms();
         flush();
       }).catch(function (err) {
+        clearTimeout(slow);
         button.disabled = false;
+        button.textContent = "Sign in";
         form.querySelector(".error").textContent = err.status ? err.message : "Cannot reach the server. Check your network.";
+        if (err.status === 401) {
+          var box = form.querySelector(".pw"), field = box.querySelector("input");
+          box.classList.remove("shake");
+          void box.offsetWidth;
+          box.classList.add("shake");
+          field.focus();
+          field.select();
+        }
       });
     }
   });
@@ -551,6 +890,7 @@
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
   saveQueue();
+  checkWa();
   if (!TEAM) {
     if (current) current = withPending(current);
     render();
@@ -561,6 +901,6 @@
     loadPrograms();
     flush();
     // A fresh token each visit, so a phone in use stays signed in.
-    call("/vjn/refresh", { token: token }).then(function (data) { token = data.token; store.set("att_token", token); }).catch(failed);
+    call("/vjn/refresh", { token: token }).then(function (data) { keepSession(data); paintMe(); }).catch(failed);
   } else render();
 })();

@@ -8,28 +8,35 @@
  *   - a program coordinator holding a link for ONE program. No login. They can see
  *     names (numbers masked), mark attendance and add volunteers, nothing else.
  *
+ *   GET  /attendance/status                anyone: is WhatsApp up
  *   GET  /attendance/programs              team
  *   GET  /attendance/program?id=           team | link
  *   POST /attendance/mark   { rowId, attended }                 team | link
  *   POST /attendance/add    { name, phone, area, attended }     team | link
+ *   POST /attendance/details { rowId, area, ieCompletion }      team | link: fill in what is missing
+ *   POST /attendance/read   { text } or { base64, mimeType }    team | link: names from a list, nothing saved
  *   GET  /attendance/people?q=             team: search · link: a full 10-digit number only
  *   GET  /attendance/qr?url=               team | link
  *   POST /attendance/link   { id, stop? }  team
  *   GET  /attendance/groups                team
  *   POST /attendance/group-add { id, groupJid, rowIds }         team
  *   GET  /attendance/group-job?id=&job=    team
+ *   GET  /attendance/push-key                                   team
  *   POST /attendance/subscribe { subscription }                 team
  *
  * Team: "Authorization: Bearer v1.…". Link: ?t=a1.… (or { t } in the body).
  */
 
 const crypto = require('crypto');
+const { parseText } = require('./vol-interests');
+const { ieMonth, mobile } = require('./event-volunteers');
 
 const TEAM_ROLES = ['admin', 'nurturing', 'attendance'];
 const TZ_OFFSET_MS = 5.5 * 3600e3;
 const DAY_MS = 86400e3;
 const LINK_DAYS = 2;
 const REGULAR_AFTER = 3;
+const PHOTOS_PER_DAY = { team: 50, link: 10 };
 
 const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
 const mask = (v) => (v ? `••••••${last10(v).slice(-4)}` : '');
@@ -38,6 +45,8 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 function createAttendance({
   db, ev, users, secret = '', readBody, jsonResponse, qr = null, push = null,
   groups = () => null, // the WhatsApp side, once it is connected
+  waState = () => 'disconnected',
+  readPhoto = null, // AI reading of a photographed list → { rows }
   now = () => Date.now(), log = () => {},
 }) {
   const kvGet = db.prepare('SELECT value FROM app_setting WHERE key = ?');
@@ -64,11 +73,12 @@ function createAttendance({
       const v = JSON.parse(r.data);
       const phone = last10(v.phone);
       if (!phone) continue;
-      const p = map.get(phone) || { phone, name: '', area: '', at: '', attended: new Set() };
+      const p = map.get(phone) || { phone, name: '', area: '', ie: '', at: '', attended: new Set() };
       if (String(v.updated_at || '') >= p.at) {
         p.at = String(v.updated_at || '');
         p.name = v.volunteer_name || p.name;
         p.area = v.area_of_stay || p.area;
+        p.ie = v.ie_completion || p.ie;
       }
       if (v.attended === 'yes') p.attended.add(r.event_id);
       map.set(phone, p);
@@ -100,7 +110,7 @@ function createAttendance({
       const past = known.get(last10(v.phone));
       const before = past ? [...past.attended].filter((id) => id !== p.id).length : 0;
       const out = {
-        rowId: v.rowId, name: v.name, area: v.area, attended: v.attended, checkedIn: v.checkedIn === 'yes',
+        rowId: v.rowId, name: v.name, area: v.area, ie: v.ieCompletion, attended: v.attended, checkedIn: v.checkedIn === 'yes',
         tag: before === 0 ? 'First time' : before >= REGULAR_AFTER ? 'Regular' : '',
         phone: team ? last10(v.phone) : mask(v.phone),
       };
@@ -155,8 +165,8 @@ function createAttendance({
 
   /** Adding someone already listed just marks them, so a resend does no harm. */
   function add(p, data, actor) {
-    const phone = last10(data.phone);
-    if (!/^[6-9]\d{9}$/.test(phone)) throw fail(400, 'Enter a valid 10-digit mobile number.');
+    const phone = mobile(data.phone);
+    if (!phone) throw fail(400, 'Enter a valid 10-digit mobile number.');
     const find = () => findProgram(p.id).volunteers.find((v) => last10(v.phone) === phone);
     let row = find();
     const existed = !!row;
@@ -166,12 +176,42 @@ function createAttendance({
         eventId: p.id, phone, addedBy: 'attendance',
         name: String(data.name || '').trim().slice(0, 80),
         area: String(data.area || '').trim().slice(0, 80) || (past ? past.area : ''),
+        ieCompletion: data.ieCompletion || (past ? past.ie : ''),
       });
       row = find();
     }
     const a = String(data.attended || '');
     if ((a === 'yes' || a === 'no') && started(p)) ev.updateVolunteer({ rowId: row.rowId, attended: a });
     return { success: true, rowId: row.rowId, existed };
+  }
+
+  /* ── Lists from a file or a photo ──────────────────────────────── */
+
+  const photoCount = new Map();
+
+  /** Rows to check on screen. Nothing is saved here. */
+  async function readList(data, who) {
+    let rows;
+    if (data.base64) {
+      if (!readPhoto) throw fail(503, 'Reading photos is not set up on the server.');
+      const key = `${who.team ? who.actor.id : who.eventId}|${today()}`;
+      const used = photoCount.get(key) || 0;
+      if (used >= PHOTOS_PER_DAY[who.team ? 'team' : 'link']) throw fail(429, 'That is enough photos for today. Upload a file or type the names.');
+      photoCount.set(key, used + 1);
+      rows = (await readPhoto({ base64: data.base64, mimeType: data.mimeType })).rows;
+    } else {
+      rows = parseText(String(data.text || '').slice(0, 60000));
+    }
+    const out = rows.slice(0, 100).map((r) => {
+      return {
+        name: String(r.name || '').trim().slice(0, 80),
+        area: String(r.area || '').trim().slice(0, 80),
+        ie: ieMonth(r.ie_completion, now()),
+        phone: mobile(r.whatsapp),
+      };
+    }).filter((r) => r.name || r.phone);
+    if (!out.length) throw fail(422, 'No names were found. Use one person per line: name, number, area.');
+    return { rows: out };
   }
 
   /* ── Reminders ─────────────────────────────────────────────────── */
@@ -241,6 +281,15 @@ function createAttendance({
       return { success: true };
     }
     if (method === 'POST' && path === 'add') return add(program(), data, who.actor);
+    if (method === 'POST' && path === 'details') {
+      const p = program();
+      if (!p.volunteers.some((v) => v.rowId === data.rowId)) throw fail(404, 'That person is no longer on this list.');
+      const area = String(data.area || '').trim().slice(0, 80);
+      if (!area) throw fail(400, 'Area of stay is required.');
+      ev.updateVolunteer({ rowId: data.rowId, area, ieCompletion: data.ieCompletion });
+      return { success: true };
+    }
+    if (method === 'POST' && path === 'read') return readList(data, who);
     if (method === 'GET' && path === 'people') {
       const q = String(query.q || '').trim().toLowerCase();
       const digits = q.replace(/\D/g, '');
@@ -248,7 +297,7 @@ function createAttendance({
       const match = who.team
         ? (p) => q.length >= 3 && (p.name.toLowerCase().includes(q) || (digits.length >= 3 && p.phone.includes(digits)))
         : (p) => digits.length === 10 && p.phone === digits;
-      return { items: [...people().values()].filter(match).slice(0, 8).map((p) => ({ name: p.name, phone: p.phone, area: p.area })) };
+      return { items: [...people().values()].filter(match).slice(0, 8).map((p) => ({ name: p.name, phone: p.phone, area: p.area, ie: p.ie })) };
     }
     if (method === 'GET' && path === 'qr') {
       const target = String(query.url || '');
@@ -265,12 +314,22 @@ function createAttendance({
       }
       return makeLink(p);
     }
+    // Served here: the other push routes wait until WhatsApp has connected.
+    if (method === 'GET' && path === 'push-key') {
+      if (!push) throw fail(400, 'Notifications are not available.');
+      return { key: push.getPublicKey() };
+    }
     if (method === 'POST' && path === 'subscribe') {
       const sub = data.subscription;
       if (!push || !sub || !sub.endpoint) throw fail(400, 'Notifications are not available.');
       // Whoever turns reminders on here gets them, whatever their team.
       push.addSub(sub, { role: 'attendance', userId: who.actor.id });
-      return { success: true };
+      // Proof on the spot that this phone receives them.
+      const out = await push.notify('attendance', {
+        title: 'Reminders are on', body: 'You will be told when attendance is pending.',
+        url: 'attendance.html', tag: 'vjn-attendance-on', kind: 'internal', urgency: 'high', ttl: 600,
+      }, (s) => s.endpoint === sub.endpoint);
+      return { success: true, delivered: !!(out && out.sent) };
     }
     if (method === 'GET' && path === 'groups') return { items: await whatsApp().list() };
     if (method === 'POST' && path === 'group-add') {
@@ -301,10 +360,18 @@ function createAttendance({
   async function handle(req, res, parsed) {
     const p = parsed.pathname;
     if (!p.startsWith('/attendance/')) return false;
+    // No sign-in: the same "is it up" the public health check already tells.
+    if (p === '/attendance/status' && req.method === 'GET') {
+      const state = waState();
+      jsonResponse(res, 200, { whatsapp: state === 'connected' ? 'online' : state === 'connecting' || state === 'starting' ? 'connecting' : 'offline' });
+      return true;
+    }
     try {
       let data = {};
       if (req.method === 'POST') {
-        try { data = JSON.parse((await readBody(req)) || '{}'); } catch { throw fail(400, 'Bad request.'); }
+        // Only a list or photo may be large.
+        const max = p === '/attendance/read' ? undefined : 64 * 1024;
+        try { data = JSON.parse((await readBody(req, max)) || '{}'); } catch (err) { throw err.status ? err : fail(400, 'Bad request.'); }
       }
       const query = parsed.query || {};
       const who = caller(req, data.t || query.t);
