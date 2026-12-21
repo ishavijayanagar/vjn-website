@@ -37,6 +37,7 @@ const push = require('./push');
 // Summary activity events (job results, scheduled sends) also go out as Web Push.
 activity.setPushSender((audience, payload) => push.notify(audience, payload));
 const { isWhatsAppSessionError, needsReconnect } = require('./wa-session');
+const { createHealthMonitor } = require('./wa-health');
 const QRCode = require('qrcode');
 const path = require('path');
 const fs = require('fs');
@@ -574,7 +575,7 @@ let isInitializing = false;
 let reconnectAttempts = 0;
 const MAX_RECONNECT = 10;
 
-async function gracefulShutdown(signal) {
+async function gracefulShutdown(signal, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`\n[SHUTDOWN] ${signal} — closing WhatsApp session cleanly (keeps login)...`);
@@ -582,6 +583,7 @@ async function gracefulShutdown(signal) {
     if (pollInterval) clearInterval(pollInterval);
     if (schedulerInterval) clearInterval(schedulerInterval);
     if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (healthInterval) clearInterval(healthInterval);
   } catch {}
   try {
     // Must destroy the Puppeteer browser so Chromium flushes LocalAuth to disk.
@@ -598,7 +600,7 @@ async function gracefulShutdown(signal) {
   }
   clearLockFile();
   console.log('[SHUTDOWN] Goodbye!');
-  process.exit(0);
+  process.exit(exitCode);
 }
 
 process.on('SIGINT', () => { gracefulShutdown('SIGINT'); });
@@ -606,6 +608,7 @@ process.on('SIGTERM', () => { gracefulShutdown('SIGTERM'); });
 
 let pollInterval = null;
 let schedulerInterval = null;
+let healthInterval = null;
 
 async function announcePairingCode(code) {
   const formatted = formatPairingCode(code);
@@ -691,6 +694,15 @@ function scheduleReadyWatchdog(c) {
 }
 
 function wireClientEvents(c) {
+  // A WhatsApp Web page reload re-injects the library's own helpers, dropping our
+  // patch; its getChats() then refreshes every group over the network and hits
+  // Puppeteer's 3-minute "Runtime.callFunctionOn timed out". Re-check each time.
+  const getChats = c.getChats.bind(c);
+  c.getChats = async () => {
+    await patchWhatsAppWebHelpers().catch((err) => log(`[PATCH] chat helpers: ${err.message}`));
+    return getChats();
+  };
+
   if (pairingPhone && !useQrAuth) {
     c.on('code', (code) => {
       announcePairingCode(code).catch((err) => log('Pairing notify error:', err.message));
@@ -739,6 +751,7 @@ function wireClientEvents(c) {
   });
 
   c.on('ready', async () => {
+    if (c !== client) return;
     cancelReadyWatchdog();
     if (readyInFlight) {
       log('ready: already running setup — skip duplicate');
@@ -773,6 +786,7 @@ function wireClientEvents(c) {
       await setupCommandsGroup();
       log('Setting up planning group...');
       await setupPlanningGroup();
+      if (c !== client) return; // replaced while setting up
 
       // Recreate API handlers so they always point at the current client
       apiHandlers = createApiHandlers({
@@ -846,6 +860,7 @@ function wireClientEvents(c) {
       log('Setup complete!');
       log(`Dashboard: http://127.0.0.1:${LISTEN_PORT}/`);
     } catch (err) {
+      if (c !== client) return;
       log('ready handler error:', err.message);
       setWaLink({ state: 'disconnected', reason: err.message });
       scheduleWhatsAppReconnect(err.message);
@@ -855,6 +870,7 @@ function wireClientEvents(c) {
   });
 
   c.on('disconnected', (reason) => {
+    if (c !== client) return;
     handleWhatsAppDisconnected(reason);
   });
 
@@ -1009,6 +1025,7 @@ async function reconnectWhatsApp(reason) {
   const isLogout = /logout/i.test(String(reason || ''));
   log(`Safe reconnect starting (reason=${reason}, logout=${isLogout})`);
 
+  let started = null;
   try {
     if (client) {
       try {
@@ -1034,23 +1051,68 @@ async function reconnectWhatsApp(reason) {
       clearLocalAuthSession();
     }
 
+    readyInFlight = false;
     setWaLink({
-      state: 'pairing',
+      state: 'connecting',
       reason: String(reason || 'reconnecting'),
       pairingCode: null,
       pairingCodeRaw: null,
     });
 
     client = new Client(buildClientOptions());
+    started = client;
     wireClientEvents(client);
     await client.initialize();
     // ready handler clears isInitializing on success
   } catch (err) {
+    if (started && started !== client) return; // a newer attempt has taken over
     log('reconnectWhatsApp failed:', err.message);
     setWaLink({ state: 'disconnected', reason: err.message });
     isInitializing = false;
     throw err;
   }
+}
+
+/** Cheapest real round trip through the page: the same lookup the poller does. */
+async function probeWhatsApp() {
+  if (!client) throw new Error('no WhatsApp client');
+  const [target] = pollTargetJids();
+  if (target) await client.getChatById(target.jid);
+  else await client.getState();
+}
+
+function startHealthMonitor() {
+  const monitor = createHealthMonitor({
+    log,
+    getState: () => waLink.state,
+    probe: probeWhatsApp,
+    recover: (reason) => {
+      // Whatever start-up or retry was pending is the thing that is stuck.
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      cancelReadyWatchdog();
+      isInitializing = false;
+      reconnectAttempts = 0;
+      setWaLink({ state: 'disconnected', reason: `health:${reason}` });
+      // Not awaited: initialize() can itself hang, and checks must go on.
+      reconnectWhatsApp(reason).catch((err) => {
+        log('Health restart error:', err.message);
+        isInitializing = false;
+        scheduleWhatsAppReconnect(err.message);
+      });
+    },
+    escalate: async (reason) => {
+      // systemd (Restart=on-failure) starts a clean process. Run by hand, nothing
+      // would, so stay up and keep restarting the browser.
+      if (!process.env.INVOCATION_ID) return;
+      log(`[HEALTH] exiting so systemd restarts Sandesha (${reason})`);
+      setTimeout(() => process.exit(1), 30000).unref(); // if shutdown hangs too
+      await gracefulShutdown('HEALTH', 1);
+    },
+  });
+  healthInterval = setInterval(() => {
+    if (shuttingDown) return;
+    monitor.check().catch((err) => log('[HEALTH] check failed:', err.message));
+  }, 60000);
 }
 
 function createAndStartWhatsApp() {
@@ -1072,7 +1134,9 @@ function createAndStartWhatsApp() {
   client = new Client(buildClientOptions());
   wireClientEvents(client);
   setWaLink({ state: 'starting', reason: null });
-  client.initialize().catch((err) => {
+  const first = client;
+  first.initialize().catch((err) => {
+    if (first !== client) return;
     log('Initial WhatsApp initialize failed:', err.message);
     // Code login crashes inside WhatsApp Web on some versions — fall back to QR
     // instead of retrying the same failure forever.
@@ -1125,6 +1189,7 @@ process.on('unhandledRejection', (reason) => {
 // Dashboard / API come up immediately — even while WhatsApp is pairing
 startSendServer();
 createAndStartWhatsApp();
+startHealthMonitor();
 
 function loadState() {
   try {
@@ -1291,7 +1356,9 @@ async function patchWhatsAppWebHelpers() {
     return { ok: true, reason: 'patched' };
   });
 
-  log(`[PATCH] chat helpers: ${result.reason || (result.ok ? 'ok' : 'failed')}`);
+  if (result.reason !== 'already patched') {
+    log(`[PATCH] chat helpers: ${result.reason || (result.ok ? 'ok' : 'failed')}`);
+  }
 }
 
 /** Find a group JID by exact title without full getChatModel (avoids broken chats). */
