@@ -18,6 +18,7 @@
     programs: "Programs",
     promotions: "Promotions",
     nurturing: "Nurturing",
+    attendance: "Attendance",
   };
   let selectedLoginRole = "";
   const MAX_IMAGE_EDGE = 1400;

@@ -1,4 +1,4 @@
-const CACHE_NAME = "isha-vjn-v199";
+const CACHE_NAME = "isha-vjn-v200";
 // Only unversioned files here: pages ask for "style.css?v=…" and each of
 // those is cached the first time it is fetched (see the fetch handler).
 const PRECACHE = [
@@ -6,6 +6,9 @@ const PRECACHE = [
   "./index.html",
   "./programs.html",
   "./volunteering.html",
+  "./attendance.html",
+  "./attendance.css?v=1",
+  "./attendance.js?v=1",
   "./detail.html",
   "./config.js",
   "./public-data.js",
@@ -112,6 +115,18 @@ self.addEventListener("notificationclick", function (event) {
   var kind = payload.type || vjnNotifyKind(url);
   var isPromo = kind === "promo";
   var isSandesha = kind === "sandesha";
+  if (url.indexOf("attendance.html") === 0) {
+    event.waitUntil(
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
+        for (var i = 0; i < list.length; i++) {
+          // Not a coordinator's link: that one carries "?t=".
+          if (/\/attendance\.html$/.test(list[i].url) && "focus" in list[i]) return list[i].focus();
+        }
+        return self.clients.openWindow && self.clients.openWindow(url);
+      })
+    );
+    return;
+  }
   var isVolunteering = !isPromo && !isSandesha && url.indexOf("#volunteering") !== -1;
   var target = url || (isPromo ? "admin-promotions.html" : isSandesha ? "admin-messaging.html" : "admin.html#queries");
   var matchPart = isPromo ? "admin-promotions.html" : isSandesha ? "admin-messaging.html" : "admin.html";

@@ -19,6 +19,7 @@ const { createStateStore } = require('./state-store');
 const { createAuditTrail } = require('./audit-trail');
 
 const { createReminders } = require('./reminders');
+const { createAttendance } = require('./attendance');
 const { createInbox } = require('./inbox');
 const { pruneMedia } = require('./media-prune');
 const { createApiHandlers } = require('./api-handlers');
@@ -3957,6 +3958,11 @@ const vjnPromos = createPromos({
     };
   },
 });
+const vjnAttendance = createAttendance({
+  db: vjnDb, ev: vjnEv, users: vjnUsers, secret: process.env.VJN_AUTH_SECRET || '', readBody: readRequestBody, jsonResponse,
+  qr: QRCode, push, log,
+  groups: () => (waLink.state === 'connected' && apiHandlers ? apiHandlers.groupDesk : null),
+});
 const vjnRoutes = createVjnRoutes({
   users: vjnUsers, promos: vjnPromos, api: vjnApi, readBody: readRequestBody, jsonResponse,
   drainInbox: () => vjnInbox.drain(), receiveRows: (rows) => vjnEv.receiveFormResponses(rows), mirrorStats: () => vjnMirror.stats(), secret: process.env.VJN_AUTH_SECRET || '',
@@ -3981,6 +3987,7 @@ function startSendServer() {
       if (serveStaticFile(req, res, parsed)) return;
     }
 
+    if (await vjnAttendance.handle(req, res, parsed)) return;
     if (await vjnRoutes.handle(req, res, parsed)) return;
 
     if (req.method === 'POST' && parsed.pathname === '/auth/login') {

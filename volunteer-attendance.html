@@ -648,6 +648,10 @@
         state.innerHTML = '';
         renderProgramList();
         form.hidden = false;
+        // The venue QR code names its program: pick it straight away.
+        const wanted = new URLSearchParams(location.search).get('program');
+        const preset = wanted && Array.from(document.querySelectorAll('.attendance-program-card input')).find((r) => r.value === wanted);
+        if (preset) preset.click();
         // The program choices exist now, so a sign-in lost to a tab reload can come back.
         if (window.DraftKeeper) {
           DraftKeeper.watch('attendance', {

@@ -16,7 +16,7 @@
 const crypto = require('crypto');
 
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const VALID_ROLES = ['admin', 'programs', 'promotions', 'nurturing'];
+const VALID_ROLES = ['admin', 'programs', 'promotions', 'nurturing', 'attendance'];
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

@@ -181,11 +181,13 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
     const fromForm = origin === 'google-form';
     const walkIn = origin === 'walk-in';
     // Where the row came from: a team member, the sign-up form, or someone who turned up and checked in.
-    const source = fromForm ? 'google-form' : walkIn ? 'walk-in' : 'admin';
+    // Added from the attendance desk: the coordinator may not know the area.
+    const atDesk = origin === 'attendance';
+    const source = fromForm ? 'google-form' : walkIn ? 'walk-in' : atDesk ? 'attendance' : 'admin';
     if (!eventId) throw new Error('eventId required.');
     if (!name) throw new Error('Volunteer name required.');
     if (!phone) throw new Error('A valid phone number is required.');
-    if (!area && !fromForm && !walkIn) throw new Error('Area of stay is required.');
+    if (!area && !fromForm && !walkIn && !atDesk) throw new Error('Area of stay is required.');
 
     const t = stamp();
     let need = needFor(eventId);

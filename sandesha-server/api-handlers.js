@@ -1675,7 +1675,26 @@ function createApiHandlers(deps) {
     return false;
   }
 
+  /** Groups and group adds for the attendance desk, which does its own sign-in check. */
+  const groupDesk = {
+    list: async () => (await getGroupsBrief()).map((g) => ({ jid: g.jid, name: g.name })),
+    add(groupJid, numbers, actor) {
+      const jobId = String(Date.now());
+      apiJobs.set(jobId, {
+        id: jobId, status: 'queued', done: 0, total: numbers.length,
+        errors: [], cancelled: false, expiresAt: Date.now() + JOB_TTL_MS, actor,
+      });
+      setImmediate(() => runAddMembersJob(jobId, groupJid, numbers).catch((err) => {
+        const j = apiJobs.get(jobId);
+        if (j) { j.status = 'error'; j.errors.push(`Job crashed: ${err.message}`); }
+      }));
+      return jobId;
+    },
+    job: (id) => apiJobs.get(id),
+  };
+
   return {
+    groupDesk,
     handleRequest,
     getGroupsEnriched,
     getGroupsBrief,
