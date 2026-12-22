@@ -456,9 +456,8 @@ function isRealPhoneNumber(digits) {
   return normalised.length >= 10 && normalised.length <= 13;
 }
 
-let lastContactSync = 0; // when the phone-book import last ran (not repeated on every reconnect)
-
 async function syncPhoneBookContacts(waClient) {
+  let imported = false;
   try {
     log('[contacts] syncing phone-book contacts from WhatsApp…');
     const waContacts = await waClient.getContacts();
@@ -516,6 +515,7 @@ async function syncPhoneBookContacts(waClient) {
 
     saveContacts({ contacts: existing });
     log(`[contacts] imported ${added} contacts, ${skipped} already saved, ${cleaned} bad entries removed`);
+    imported = true;
   } catch (err) {
     log(`[contacts] phone-book sync failed: ${err.message}`);
   }
@@ -523,6 +523,7 @@ async function syncPhoneBookContacts(waClient) {
   if (apiHandlers) {
     apiHandlers.warmContactIndex().catch((err) => log('contact index warm:', err.message));
   }
+  return imported;
 }
 
 function resolveContact(name) {
@@ -856,12 +857,15 @@ function wireClientEvents(c) {
 
       // Import phone-book contacts well after ready, so it does not compete with the poller and the
       // other heavy Puppeteer calls at startup (the Pi has under 1 GB). It is skipped while a group
-      // add is running, and not repeated on every reconnect.
+      // add is running, and done about once a month: contacts rarely change, so after a good import
+      // the next one waits 30 days (a failed one is tried again at the next connect).
       const trySync = () => {
+        const last = stateStore.getJson('contacts_imported');
+        if (last && Date.now() - Date.parse(last.at) < 30 * 24 * 60 * 60 * 1000) return;
         if (vjnAttendance.busy()) { setTimeout(trySync, 5 * 60 * 1000); return; }
-        if (Date.now() - lastContactSync < 6 * 60 * 60 * 1000) return;
-        lastContactSync = Date.now();
-        syncPhoneBookContacts(c).catch((err) => log('contact sync:', err.message));
+        syncPhoneBookContacts(c)
+          .then((ok) => { if (ok) stateStore.setJson('contacts_imported', { at: new Date().toISOString() }); })
+          .catch((err) => log('contact sync:', err.message));
       };
       setTimeout(trySync, 10 * 60 * 1000);
 
