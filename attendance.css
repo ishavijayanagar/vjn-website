@@ -53,6 +53,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .pop-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; border: 0; border-radius: 10px; background: none; font-size: 0.95rem; font-weight: 600; text-align: left; }
 .pop-row.static { cursor: default; }
+.pop-row .chev { padding: 0; font-size: 1.4rem; line-height: 1; color: var(--muted); }
 .pop-row .wa { margin-left: auto; padding: 0; font-size: 0.85rem; }
 .pop-row .wa span { margin: 0; padding: 0; font-size: inherit; }
 .pop-row:active { scale: 1; background: var(--cream); }
@@ -205,3 +206,40 @@ input::placeholder { color: #a89f95; }
 .grp-done { margin: 0; padding: 12px 14px; border-radius: 8px; background: #e6f2ea; color: var(--yes); font-size: 0.875rem; font-weight: 700; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .fab { transition: none; } }
 .after:empty { display: none; }
+
+/* ── WhatsApp activity page ── */
+.act { position: fixed; z-index: 6; inset: 0; display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; background: var(--cream); translate: 100% 0; visibility: hidden; transition: translate var(--exit) var(--ease-in), visibility 0s var(--exit); }
+.act.open { translate: 0 0; visibility: visible; transition: translate 300ms var(--ease-out); }
+.act-head { flex: none; display: flex; align-items: center; gap: 12px; padding: calc(12px + env(safe-area-inset-top)) 16px 10px; }
+.act-head h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 1.4rem; }
+.act-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px calc(24px + env(safe-area-inset-bottom)); display: grid; gap: 10px; align-content: start; }
+.act-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--mid); font-size: 0.875rem; }
+.act-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.act-status[data-state="connected"] i { background: var(--yes); }
+.act-filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.act-filters button { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: 99px; background: var(--white); color: var(--mid); font: 600 0.8rem/1 var(--font-sans); }
+.act-filters button[aria-pressed="true"] { background: var(--earth); border-color: var(--earth); color: #fff; }
+.act-card { background: var(--white); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-card); overflow: hidden; }
+.act-card.bad { border-color: #e4b9b2; }
+.act-top { display: block; width: 100%; padding: 14px; border: 0; background: none; text-align: left; font: inherit; color: inherit; }
+.act-top b { display: block; font-size: 0.95rem; line-height: 1.35; }
+.act-meta { margin: 4px 0 0; color: var(--muted); font-size: 0.8rem; }
+.act-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.act-stat { padding: 3px 10px; border-radius: 99px; background: var(--cream); color: var(--mid); font-size: 0.75rem; font-weight: 700; }
+.act-stat.ok { background: #e6f2ea; color: var(--yes); }
+.act-stat.warn { background: #fdf0d9; color: #8a5a00; }
+.act-stat.bad { background: #f7e7e4; color: var(--no); }
+.act-more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 250ms cubic-bezier(0.77, 0, 0.175, 1); }
+.act-card.is-open .act-more { grid-template-rows: 1fr; }
+.act-more > div { overflow: hidden; }
+.act-people { margin: 0; padding: 0 14px 12px; list-style: none; display: grid; border-top: 1px solid var(--border); }
+.act-people li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--cream-2); font-size: 0.85rem; }
+.act-people li:last-child { border-bottom: 0; }
+.act-people small { display: block; color: var(--muted); font-size: 0.75rem; }
+.act-people em { flex: none; font-style: normal; font-weight: 700; font-size: 0.75rem; color: var(--yes); }
+.act-people .bad em { color: var(--no); }
+.act-note { margin: 0; padding: 0 14px 12px; color: var(--no); font-size: 0.8rem; }
+@media (prefers-reduced-motion: reduce) { .act, .act.open, .act-more { transition: none; } }
+.act-top:disabled { color: inherit; opacity: 1; cursor: default; }
+.fab[aria-disabled="true"] { background: var(--muted); box-shadow: none; opacity: 0.55; }
+.fab[aria-disabled="true"]:active { transform: none; }

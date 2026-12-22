@@ -213,6 +213,7 @@
   }
 
   window.addEventListener("popstate", function () {
+    if ($("act").classList.contains("open")) { closeActivity(); return; }
     closeSheet();
     if (!TEAM) return;
     current = null;
@@ -227,6 +228,11 @@
   function showWa(state) {
     waNow = state;
     $("me").dataset.state = state; // the dot on the profile button
+    var fab = document.querySelector(".fab");
+    if (fab) {
+      if (state === "connected") { fab.removeAttribute("aria-disabled"); fab.removeAttribute("title"); }
+      else { fab.setAttribute("aria-disabled", "true"); fab.title = "WhatsApp is not connected"; }
+    }
     if ($("wa")) { // the line inside the profile page, while it is open
       $("wa").dataset.state = state;
       $("waText").textContent = state.charAt(0).toUpperCase() + state.slice(1);
@@ -400,7 +406,7 @@
     // Under the last row, where the person's thumb just was, so there is nothing to scroll back for.
     var done = current.volunteers.filter(function (v) { return v.inGroup; }).length;
     var fab = TEAM && total && marked === total && done < total;
-    $("after").innerHTML = fab ? '<button type="button" class="fab" data-act="group"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-6 1.2-6 3.5V19h8v-2.5c0-1 .4-1.9 1-2.6A9 9 0 0 0 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg>Add to WhatsApp group</button>'
+    $("after").innerHTML = fab ? '<button type="button" class="fab" data-act="group' + (waNow === "connected" ? '"' : '" aria-disabled="true" title="WhatsApp is not connected"') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-6 1.2-6 3.5V19h8v-2.5c0-1 .4-1.9 1-2.6A9 9 0 0 0 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg>Add to WhatsApp group</button>'
       : TEAM && total && done === total ? '<p class="grp-done">✓ All ' + total + " are in the WhatsApp group</p>" : "";
   }
 
@@ -459,6 +465,7 @@
       '<button type="button" class="icon-btn" data-act="close-modal" aria-label="Close">✕</button></div>' +
       '<div class="prof-list"><div class="pop-row static"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1.4-3.9A8 8 0 1 1 9.9 18.6L5 19Z"/></svg>WhatsApp' +
       '<span class="wa" id="wa" data-state="' + esc(waNow) + '"><i aria-hidden="true"></i><span id="waText">' + esc(state) + "</span></span></div>" +
+      '<button type="button" class="pop-row" data-act="wa-activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>WhatsApp activity<span class="chev" aria-hidden="true">›</span></button>' +
       '<button type="button" class="pop-row" data-act="remind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg>Reminders<span class="' + (on ? "is-on" : "is-off") + '">' + (on ? "On" : "Turn on") + "</span></button>" +
       '<button type="button" class="pop-row danger" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg>Sign out</button></div>';
   }
@@ -760,9 +767,28 @@
         data.items.map(function (g) { return '<option value="' + esc(g.jid) + '">' + esc(g.name) + "</option>"; }).join("") + "</select></label>" +
         current.volunteers.map(function (v) {
           var already = v.inGroup ? " (in group)" : v.inviteSent ? " (link sent)" : "";
-          return '<label class="pick"><input type="checkbox" name="row" value="' + esc(v.rowId) + '"' + (v.attended === "yes" && !already ? " checked" : "") + "/>" + esc(v.name + already) + "</label>";
-        }).join("") + '<p class="meta">People are added about 2 minutes apart. Anyone who cannot be added gets a join link.</p><p class="error" role="alert"></p><button class="btn primary wide">Add to group</button></form>';
+          return '<label class="pick"><input type="checkbox" name="row" value="' + esc(v.rowId) + '" data-phone="' + esc(digits(v.phone).slice(-10)) + '"' + (v.attended === "yes" && !already ? " checked" : "") + "/>" + esc(v.name + already) + "</label>";
+        }).join("") + '<p class="meta" id="groupInfo">Pick a group and we will check who is already in it. Only new people are added, with a random 1 to 2.5 minute gap between each. Anyone who cannot be added gets a join link.</p><p class="error" role="alert"></p><button class="btn primary wide">Add to group</button></form>';
     }).catch(function (err) { $("sheetBody").innerHTML = '<p class="error">' + esc(err.status ? err.message : "You need network for this.") + "</p>"; });
+  }
+
+  /* Choosing a group checks who is already in it: they are ticked off and left out, so only new people wait their turn. */
+  function checkGroupMembers(select) {
+    var form = select.form, info = $("groupInfo");
+    if (!select.value) return;
+    info.textContent = "Checking who is already in the group…";
+    call("/attendance/group-members", null, { jid: select.value }).then(function (data) {
+      if (!form.isConnected || form.elements.group.value !== select.value) return;
+      var inside = {}; data.phones.forEach(function (ph) { inside[ph] = true; });
+      var already = 0, fresh = 0;
+      [].forEach.call(form.querySelectorAll('input[name="row"]'), function (box) {
+        var label = box.parentNode;
+        if (!label.dataset.name) label.dataset.name = label.textContent;
+        if (inside[box.dataset.phone]) { already++; box.checked = false; box.disabled = true; label.lastChild.textContent = label.dataset.name.replace(/ \((in group|link sent)\)$/, "") + " (already in this group)"; }
+        else { box.disabled = false; label.lastChild.textContent = label.dataset.name.replace(/ \((in group|link sent)\)$/, ""); if (current.volunteers.filter(function (v) { return v.rowId === box.value; })[0].attended === "yes") { box.checked = true; fresh++; } }
+      });
+      info.textContent = already + " already in this group · " + fresh + " new to add" + (fresh ? " (about " + Math.max(1, (fresh - 1) * 2) + " min)." : ".");
+    }).catch(function () { info.textContent = "Could not check the group. Everyone ticked will be tried; those already in it are skipped."; });
   }
 
   function submitGroup(form) {
@@ -781,12 +807,71 @@
   function pollJob(id, job) {
     setTimeout(function () {
       call("/attendance/group-job", null, { id: id, job: job }).then(function (j) {
-        if (j.status === "queued" || j.status === "running") return pollJob(id, job);
-        toast(j.status === "done" ? "Group: " + j.added + " added, " + j.invited + " sent a join link" : "Group add stopped. Check the group.");
+        if (j.status === "queued" || j.status === "running" || j.status === "waiting") return pollJob(id, job);
+        toast(j.status === "done" ? "Group: " + j.added + " added, " + (j.already || 0) + " already in, " + j.invited + " sent a join link" : "Group add stopped. Check the group.");
         if (current && current.id === id) loadRoster(id);
       }).catch(function (err) { if (!err.status) pollJob(id, job); });
     }, 10000);
   }
+
+  /* ── WhatsApp activity page: opened from the Profile sheet ── */
+
+  var actFilter = "all", actData = store.get("att_wa_activity", null);
+  var ACT_FILTERS = [["all", "All"], ["group", "Group adds"], ["message", "Messages"], ["bad", "Problems"]];
+  function actProblem(e) { return !e.ok || e.warn || e.failed > 0 || e.people.some(function (p) { return p.bad; }); }
+
+  function actCard(e) {
+    var count = function (o) { return e.people.filter(function (p) { return p.outcome === o; }).length; };
+    var stats = [];
+    if (e.kind === "group") {
+      stats.push(['ok', (count("Added") || e.added) + " added"], ["", count("Already in") + " already in"]);
+      if (count("Join link sent") || e.invited) stats.push(["warn", (count("Join link sent") || e.invited) + " join link"]);
+      if (count("Failed") || e.failed) stats.push(["bad", (count("Failed") || e.failed) + " failed"]);
+    } else if (e.kind === "message") {
+      stats.push(["ok", (e.sent || count("Sent")) + " sent"]);
+      if (e.failed || e.people.some(function (p) { return p.bad; })) stats.push(["bad", (e.failed || e.people.filter(function (p) { return p.bad; }).length) + " not sent"]);
+    }
+    if (e.status && e.status !== "done") stats.push(["warn", e.status]);
+    var when = new Date(e.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    var meta = [when, e.group, e.who ? "by " + e.who : ""].filter(Boolean).join(" · ");
+    var people = e.people.length ? '<ul class="act-people">' + e.people.map(function (p) {
+      return '<li class="' + (p.bad ? "bad" : "") + '"><span>' + esc(p.name || "Unknown") + "<small>" + esc(p.phone) + "</small></span><em>" + esc(p.outcome) + "</em></li>";
+    }).join("") + "</ul>" : "";
+    var errs = e.errors.length ? '<p class="act-note">' + e.errors.map(esc).join("<br>") + "</p>" : "";
+    var open = people || errs || e.detail;
+    return '<article class="act-card' + (actProblem(e) ? " bad" : "") + '" data-id="' + esc(e.id) + '"><button type="button" class="act-top" data-act="act-toggle" aria-expanded="false"' + (open ? "" : " disabled") + "><b>" + esc(e.title) + '</b><p class="act-meta">' + esc(meta) + "</p>" +
+      (stats.length ? '<div class="act-stats">' + stats.map(function (s) { return '<span class="act-stat ' + s[0] + '">' + esc(s[1]) + "</span>"; }).join("") + "</div>" : "") + "</button>" +
+      (open ? '<div class="act-more"><div>' + (e.detail ? '<p class="act-note" style="color:var(--mid)">' + esc(e.detail) + "</p>" : "") + errs + people + "</div></div>" : "") + "</article>";
+  }
+
+  function renderActivity() {
+    var d = actData;
+    var state = d ? d.state : waNow;
+    var list = d ? d.items.filter(function (e) { return actFilter === "all" || (actFilter === "bad" ? actProblem(e) : e.kind === actFilter); }) : [];
+    $("actBody").innerHTML = '<p class="act-status" data-state="' + esc(state) + '"><i aria-hidden="true"></i>WhatsApp is ' + esc(state) + "</p>" +
+      '<div class="act-filters" role="group" aria-label="Filter">' + ACT_FILTERS.map(function (f) { return '<button type="button" data-act="act-filter" data-f="' + f[0] + '" aria-pressed="' + (actFilter === f[0]) + '">' + f[1] + "</button>"; }).join("") + "</div>" +
+      (!d ? '<p class="empty">Loading…</p>' : list.length ? list.map(actCard).join("") : '<p class="empty">Nothing here yet. Group adds and messages appear as they happen.</p>');
+  }
+
+  function loadActivity() {
+    call("/attendance/wa-activity").then(function (data) {
+      actData = data; store.set("att_wa_activity", data);
+      var keep = $("actBody").scrollTop, open = [].map.call($("actBody").querySelectorAll(".act-card.is-open"), function (c) { return c.dataset.id; });
+      renderActivity();
+      open.forEach(function (id) { var c = $("actBody").querySelector('.act-card[data-id="' + id + '"]'); if (c) { c.classList.add("is-open"); c.querySelector(".act-top").setAttribute("aria-expanded", "true"); } });
+      $("actBody").scrollTop = keep;
+    }).catch(function (err) { if (!actData) $("actBody").innerHTML = '<p class="error">' + esc(err.status ? err.message : "You need network for this.") + "</p>"; });
+  }
+
+  function openActivity() {
+    $("modal").close();
+    history.pushState({ act: true }, "");
+    renderActivity(); // what was seen last time shows at once; the fresh list replaces it
+    $("act").inert = false;
+    $("act").classList.add("open");
+    loadActivity();
+  }
+  function closeActivity() { $("act").classList.remove("open"); $("act").inert = true; }
 
   /* ── Reminders and sign-in ── */
 
@@ -819,9 +904,10 @@
 
   function signOut() {
     // Names and numbers do not stay on a signed-out phone.
-    Object.keys(localStorage).forEach(function (k) { if (/^att_(roster_|programs|token|push|user)/.test(k)) store.del(k); });
+    Object.keys(localStorage).forEach(function (k) { if (/^att_(roster_|programs|token|push|user|wa_activity)/.test(k)) store.del(k); });
     token = ""; user = null; current = null; programs = [];
     closeSheet();
+    closeActivity();
     $("modal").close();
     renderLogin("", true);
   }
@@ -862,8 +948,15 @@
     } else if (d.act === "all") {
       current.volunteers.filter(function (v) { return !v.attended; }).forEach(function (v) { mark(v.rowId, "yes"); });
       renderRows();
-    } else if (d.act === "group") groupSheet();
+    } else if (d.act === "group") {
+      if (waNow !== "connected") toast("WhatsApp is not connected. Try again once it is back.");
+      else groupSheet();
+    }
     else if (d.act === "new-event") eventSheet();
+    else if (d.act === "wa-activity") openActivity();
+    else if (d.act === "act-close") history.back();
+    else if (d.act === "act-filter") { actFilter = d.f; renderActivity(); }
+    else if (d.act === "act-toggle") { var card = el.closest(".act-card"); var on = card.classList.toggle("is-open"); el.setAttribute("aria-expanded", String(on)); }
     else if (d.act === "remind") { closeSheet(); turnOnReminders(); }
     else if (d.act === "install") {
       if (installEvent) { var ev = installEvent; installEvent = null; closeSheet(); ev.prompt(); ev.userChoice.then(function (c) { if (c.outcome !== "accepted") snooze("att_nudge_install", 2); }); }
@@ -913,6 +1006,7 @@
   });
 
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSheet(); });
+  document.addEventListener("change", function (e) { if (e.target.form && e.target.form.id === "groupForm" && e.target.name === "group") checkGroupMembers(e.target); });
 
   document.addEventListener("submit", function (e) {
     e.preventDefault();

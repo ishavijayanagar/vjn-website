@@ -106,5 +106,76 @@ const { createAttendance } = require('../attendance');
   assert.deepStrictEqual(await notices('2026-12-22T10:30:00+05:30'), []);
   assert.deepStrictEqual(await notices('2026-12-22T11:05:00+05:30'), ['Event over: Seva Day']);
 
+  // Group adds are saved and carry on: skip people already in the group, pause when WhatsApp drops, resume when it is back.
+  {
+    clock = Date.parse('2026-12-21T10:00:00+05:30');
+    let connected = true;
+    const inside = ['9876543210'];
+    const calls = [];
+    let dropAfter = Infinity;
+    const wa = {
+      groupName: async () => 'Seva Group',
+      members: async () => inside,
+      addOne: async (jid, digits) => {
+        if (calls.length >= dropAfter) { connected = false; return { result: 'failed', error: 'Session closed', threw: true }; }
+        calls.push(digits);
+        return { result: 'added' };
+      },
+    };
+    const logged = [];
+    const desk2 = createAttendance({
+      db, ev, secret: 'test-secret', now, gap: async () => {},
+      groups: () => (connected ? wa : null), waState: () => (connected ? 'connected' : 'disconnected'),
+      activity: { recordEvent: (e) => { logged.push(e); return e; }, loadActivity: () => [] },
+      users: { verify: (t) => (roles[t] ? { id: t, username: t, displayName: t, role: roles[t] } : null) },
+      readBody: async (req) => JSON.stringify(req.body || {}),
+      jsonResponse: (res, status, body) => Object.assign(res, { status, body }),
+    });
+    const call2 = async (method, path, { token, body, query } = {}) => {
+      const res = {};
+      await desk2.handle({ method, body, headers: token ? { authorization: `Bearer ${token}` } : {} }, res, { pathname: `/attendance/${path}`, query: query || {} });
+      return res;
+    };
+    for (const [name, phone] of [['Meena', '9123456780'], ['Latha', '9000000003'], ['Suresh', '9000000004']]) {
+      const r = await call('POST', 'add', { token: 'team', body: { id: today.id, name, phone, area: 'MC Layout', ieCompletion: '2024-05', attended: 'yes' } }); assert.ok(r.body && r.body.rowId, JSON.stringify(r));
+    }
+    const rows = (await call2('GET', 'program', { token: 'team', query: { id: today.id } })).body.volunteers;
+    const ids = (names) => rows.filter((v) => names.includes(v.name)).map((v) => v.rowId);
+
+    // Ravi is already in the group: no add, no wait. Offline, a new job cannot even start.
+    connected = false;
+    assert.strictEqual((await call2('POST', 'group-add', { token: 'team', body: { id: today.id, groupJid: 'g@g.us', rowIds: ids(['Ravi', 'Meena']) } })).status, 503);
+    connected = true;
+    const first = (await call2('POST', 'group-add', { token: 'team', body: { id: today.id, groupJid: 'g@g.us', rowIds: ids(['Ravi', 'Meena']) } })).body;
+    await desk2.runJobs(); await new Promise((r) => setTimeout(r, 60));
+    const done = (await call2('GET', 'group-job', { token: 'team', query: { job: first.jobId } })).body;
+    assert.strictEqual(done.status, 'done');
+    assert.strictEqual(done.already, 1);
+    assert.strictEqual(done.added, 1);
+    assert.deepStrictEqual(calls, ['919123456780']); // Ravi was never sent to WhatsApp
+    assert.ok(logged.some((e) => e.category === 'members'));
+
+    // WhatsApp drops after the first person: the job waits, nobody is marked failed, then it finishes.
+    calls.length = 0;
+    dropAfter = 1;
+    const second = (await call2('POST', 'group-add', { token: 'team', body: { id: today.id, groupJid: 'g@g.us', rowIds: ids(['Latha', 'Suresh']) } })).body;
+    await desk2.runJobs(); await new Promise((r) => setTimeout(r, 60));
+    let mid = (await call2('GET', 'group-job', { token: 'team', query: { job: second.jobId } })).body;
+    assert.strictEqual(mid.status, 'waiting');
+    assert.strictEqual(mid.added, 1);
+    assert.strictEqual(mid.failed, 0);
+    await desk2.runJobs(); await new Promise((r) => setTimeout(r, 60)); // still offline: nothing changes
+    assert.strictEqual((await call2('GET', 'group-job', { token: 'team', query: { job: second.jobId } })).body.status, 'waiting');
+    connected = true;
+    dropAfter = Infinity;
+    await desk2.runJobs(); await new Promise((r) => setTimeout(r, 60));
+    mid = (await call2('GET', 'group-job', { token: 'team', query: { job: second.jobId } })).body;
+    assert.strictEqual(mid.status, 'done');
+    assert.strictEqual(mid.added, 2);
+    assert.deepStrictEqual(calls, ['919000000003', '919000000004']);
+    const after = (await call2('GET', 'program', { token: 'team', query: { id: today.id } })).body.volunteers;
+    assert.ok(after.filter((v) => ['Meena', 'Latha', 'Suresh', 'Ravi'].includes(v.name)).every((v) => v.inGroup));
+  }
+
   console.log('attendance.test.js: ok');
 })().catch((err) => { console.error(err); process.exit(1); });

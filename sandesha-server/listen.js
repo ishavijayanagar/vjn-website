@@ -3960,7 +3960,7 @@ const vjnPromos = createPromos({
 });
 const vjnAttendance = createAttendance({
   db: vjnDb, ev: vjnEv, users: vjnUsers, secret: process.env.VJN_AUTH_SECRET || '', readBody: readRequestBody, jsonResponse,
-  qr: QRCode, push, log,
+  qr: QRCode, push, log, activity, gap: () => require('./send-safety').participantGap(),
   waState: () => waLink.state,
   readPhoto: (d) => vjnVolInterests.previewImage(d), // follows the admin's AI switch
   groups: () => (waLink.state === 'connected' && apiHandlers ? apiHandlers.groupDesk : null),

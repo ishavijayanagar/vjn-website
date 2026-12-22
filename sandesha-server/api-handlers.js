@@ -706,6 +706,25 @@ function createApiHandlers(deps) {
     } catch { /* logging is best-effort */ }
   }
 
+  /** The last 10 digits of everyone already in a group, so nobody who is in it gets added again. */
+  async function groupMemberPhones(groupJid) {
+    const chat = await Promise.race([
+      client.getChatById(groupJid),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timed out loading group')), 30000)),
+    ]);
+    if (!chat || !chat.isGroup) throw new Error('Not a group');
+    const parts = chat.groupMetadata?.participants || chat.participants || [];
+    const ids = parts.map((p) => p?.id?._serialized || (typeof p?.id === 'string' ? p.id : '')).filter(Boolean);
+    const lidMap = await lidToPhoneIds(ids.filter((id) => id.endsWith('@lid')));
+    const phones = new Set();
+    for (const id of ids) {
+      const phoneId = id.endsWith('@lid') ? (lidMap.get(id) || '') : id;
+      const digits = /@(c\.us|s\.whatsapp\.net)$/.test(phoneId) ? phoneId.split('@')[0].replace(/\D/g, '') : '';
+      if (digits.length >= 10) phones.add(digits.slice(-10));
+    }
+    return phones;
+  }
+
   async function runAddMembersJob(jobId, groupJid, numbers) {
     const job = apiJobs.get(jobId);
     if (!job) return;
@@ -724,6 +743,17 @@ function createApiHandlers(deps) {
       // (job stopped/cancelled early) simply have no entry.
       job.results = {};
       resolveFailed.forEach((f) => { job.results[f.num] = 'failed'; });
+      // Anyone already in the group is left alone: no add, no 2-minute wait.
+      const inGroup = await groupMemberPhones(groupJid).catch(() => new Set());
+      job.already = 0;
+      for (let k = entries.length - 1; k >= 0; k--) {
+        if (inGroup.has(String(entries[k].digits).slice(-10))) {
+          job.results[entries[k].digits] = 'already';
+          job.already += 1;
+          job.done += 1;
+          entries.splice(k, 1);
+        }
+      }
 
       let bareRejectStreak = 0;
       for (let i = 0; i < entries.length; i++) {
@@ -743,8 +773,10 @@ function createApiHandlers(deps) {
           } else if (result && typeof result === 'object') {
             const detail = result[entry.wid];
             if (detail && (detail.code === 200 || detail.code === 409)) {
+              job.results[entry.digits] = detail.code === 409 ? 'already' : 'added';
+              // Already a member: nothing was sent to WhatsApp, so no need to wait.
+              if (detail.code === 409) { job.already += 1; continue; }
               job.added += 1;
-              job.results[entry.digits] = 'added';
             } else if (detail && detail.inviteLinkNeeded) {
               // Direct add refused for a policy reason — fall back to a
               // shareable join link, which is not rate-limited.
@@ -1691,6 +1723,35 @@ function createApiHandlers(deps) {
       return jobId;
     },
     job: (id) => apiJobs.get(id),
+    /** One person into a group: the same steps as the add job, for the attendance desk's own queue. */
+    async addOne(groupJid, digits) {
+      try {
+        const { entries, failed } = await resolveParticipantWids([digits]);
+        if (failed.length) return { result: 'failed', error: failed[0].error };
+        const entry = entries[0];
+        const result = await addParticipantsFixed(client, groupJid, [entry.wid], { sleep: 0, autoSendInviteV4: true });
+        if (typeof result === 'string') return { result: 'failed', error: result };
+        const detail = result && result[entry.wid];
+        if (detail && detail.code === 200) return { result: 'added' };
+        if (detail && detail.code === 409) return { result: 'already' };
+        if (detail && detail.inviteLinkNeeded) {
+          const bare = detail.code === 400;
+          try {
+            const chat = await client.getChatById(groupJid);
+            await sendGroupInviteLink(client, groupJid, entry.digits, { groupName: chat && chat.name });
+            return { result: 'invited', bare };
+          } catch (linkErr) {
+            return { result: 'failed', error: `${detail.message || 'add refused'} (invite link failed: ${linkErr.message})`, bare };
+          }
+        }
+        if (detail) return { result: 'failed', error: detail.message || `code ${detail.code}`, bare: detail.code === 400 && !detail.rpcName };
+        return { result: 'failed', error: 'no answer from WhatsApp' };
+      } catch (err) {
+        return { result: 'failed', error: err.message, threw: true };
+      }
+    },
+    groupName: async (groupJid) => { const chat = await client.getChatById(groupJid); return (chat && chat.name) || ''; },
+    members: async (groupJid) => [...(await groupMemberPhones(groupJid))],
   };
 
   return {

@@ -46,6 +46,8 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 function createAttendance({
   db, ev, users, secret = '', readBody, jsonResponse, qr = null, push = null,
   groups = () => null, // the WhatsApp side, once it is connected
+  activity = null, // the shared activity log (group adds, sends)
+  gap = () => new Promise((r) => setTimeout(r, 75000 + Math.random() * 75000)), // random pause between real group adds
   waState = () => 'disconnected',
   readPhoto = null, // AI reading of a photographed list → { rows }
   now = () => Date.now(), log = () => {},
@@ -216,6 +218,162 @@ function createAttendance({
     return { rows: out };
   }
 
+  /* ── Group adds: saved, so they carry on after WhatsApp drops or Sandesha restarts ───────── */
+
+  const jobPut = db.prepare(`INSERT INTO group_add_jobs (id, group_jid, status, created_at, updated_at, retry_at, actor, data) VALUES (@id, @group_jid, @status, @created_at, @updated_at, @retry_at, @actor, @data)
+    ON CONFLICT (id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, retry_at = excluded.retry_at, data = excluded.data`);
+  const jobGet = db.prepare('SELECT * FROM group_add_jobs WHERE id = ?');
+  const jobsOpen = db.prepare("SELECT * FROM group_add_jobs WHERE status IN ('queued', 'running', 'waiting') ORDER BY created_at");
+  const parseJob = (r) => ({ ...r, actor: JSON.parse(r.actor), data: JSON.parse(r.data) });
+  const saveJob = (j) => jobPut.run({ id: j.id, group_jid: j.group_jid, status: j.status, created_at: j.created_at, updated_at: now(), retry_at: j.retry_at || 0, actor: JSON.stringify(j.actor), data: JSON.stringify(j.data) });
+  const jobView = (j) => {
+    const r = Object.values(j.data.results);
+    return {
+      status: j.status, done: r.length, total: j.data.numbers.length, added: r.filter((x) => x === 'added').length, already: r.filter((x) => x === 'already').length,
+      invited: r.filter((x) => x === 'invited').length, failed: r.filter((x) => x === 'failed').length, errors: Object.values(j.data.errors).slice(-5),
+      retryAt: j.retry_at || 0,
+    };
+  };
+
+  /** What happened to one person: shown on their row in the desk and copied to the Sheet. */
+  function applyResult(j, digits, result) {
+    const group = j.data.groupName ? ` ${j.data.groupName}` : '';
+    for (const rowId of j.data.rows[digits] || []) {
+      try {
+        if (result === 'added' || result === 'already') ev.updateVolunteer({ rowId, inGroup: true, groupNote: `Added to${group}` });
+        else if (result === 'invited') ev.updateVolunteer({ rowId, inviteSent: true, groupNote: 'Not added: join link sent instead' });
+        else ev.updateVolunteer({ rowId, groupNote: `Not added: ${j.data.errors[digits] || 'could not be added'}` });
+      } catch (e) { log(`[attendance] group result: ${e.message}`); }
+    }
+  }
+
+  function finishJob(j) {
+    j.status = 'done';
+    saveJob(j);
+    if (!activity) return;
+    const v = jobView(j);
+    const bits = [`Added ${v.added} of ${v.total} to group`];
+    if (v.already) bits.push(`${v.already} already in`);
+    if (v.invited) bits.push(`${v.invited} sent a join link`);
+    activity.recordEvent({
+      category: 'members', type: v.failed ? 'warn' : 'ok', ok: !v.failed, title: bits.join(' · '), target: j.group_jid, count: v.added, via: 'api', actor: j.actor,
+      meta: { jobId: j.id, group: j.data.groupName || j.group_jid, status: 'done', total: v.total, added: v.added, invited: v.invited, failed: v.failed, already: v.already, numbers: j.data.numbers, results: j.data.results, errors: Object.entries(j.data.errors).map(([n, m]) => `${n}: ${m}`) },
+      push: true,
+    });
+  }
+
+  let running = false;
+  /** Works through the saved group adds, one person at a time. Stops quietly when WhatsApp is not connected and picks up again when it is. */
+  async function runJobs() {
+    if (running) return;
+    running = true;
+    try {
+      for (const row of jobsOpen.all()) {
+        const j = parseJob(row);
+        if (j.retry_at > now()) continue;
+        let wa = groups();
+        if (!wa) { if (j.status !== 'waiting') { j.status = 'waiting'; saveJob(j); } break; }
+        j.status = 'running';
+        j.retry_at = 0;
+        try {
+          if (!j.data.checked) {
+            if (!j.data.groupName) j.data.groupName = await wa.groupName(j.group_jid).catch(() => '');
+            // Anyone already in the group is settled at once, with no add and no wait.
+            const inside = await wa.members(j.group_jid).catch(() => []);
+            for (const digits of j.data.numbers) {
+              if (inside.includes(digits.slice(-10))) { j.data.results[digits] = 'already'; applyResult(j, digits, 'already'); }
+            }
+            j.data.checked = true;
+            saveJob(j);
+          }
+          let streak = 0;
+          let paused = false;
+          for (const digits of j.data.numbers) {
+            if (j.data.results[digits]) continue;
+            wa = groups();
+            if (!wa) { paused = true; break; }
+            const out = await wa.addOne(j.group_jid, digits);
+            if (out.result === 'failed' && out.threw && !groups()) { paused = true; break; } // WhatsApp dropped: try this person again later
+            j.data.results[digits] = out.result;
+            if (out.error) j.data.errors[digits] = out.error;
+            applyResult(j, digits, out.result);
+            saveJob(j);
+            streak = out.bare ? streak + 1 : 0;
+            if (streak >= 2) {
+              // WhatsApp is refusing adds outright: a short cooldown, then the rest carry on by themselves.
+              j.status = 'waiting';
+              j.retry_at = now() + 20 * 60 * 1000;
+              j.data.errors.cooldown = 'WhatsApp is refusing adds for now. Carrying on in about 20 minutes.';
+              saveJob(j);
+              paused = true;
+              break;
+            }
+            if (j.data.numbers.some((d) => !j.data.results[d]) && out.result !== 'already') await gap();
+          }
+          if (paused) { if (j.status !== 'waiting' || !j.retry_at) { j.status = 'waiting'; saveJob(j); } if (!groups()) break; continue; }
+          delete j.data.errors.cooldown;
+          finishJob(j);
+        } catch (e) {
+          log(`[attendance] group job ${j.id}: ${e.message}`);
+          j.status = 'waiting';
+          j.retry_at = now() + 5 * 60 * 1000;
+          saveJob(j);
+        }
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  function addToGroup(actor, groupJid, picked) {
+    const j = { id: String(now()) + Math.random().toString(36).slice(2, 6), group_jid: groupJid, status: 'queued', created_at: now(), retry_at: 0,
+      actor: { role: actor.role, name: actor.name || actor.username || '' }, data: { numbers: [], rows: {}, results: {}, errors: {}, checked: false, groupName: '' } };
+    for (const v of picked) {
+      const digits = `91${last10(v.phone)}`;
+      if (!j.data.numbers.includes(digits)) j.data.numbers.push(digits);
+      (j.data.rows[digits] = j.data.rows[digits] || []).push(v.rowId);
+    }
+    saveJob(j);
+    runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`));
+    return j;
+  }
+
+  /* ── WhatsApp activity ─────────────────────────────────────────── */
+
+  const WA_CATEGORIES = new Set(['members', 'send', 'schedule', 'group']);
+  const OUTCOME = { added: 'Added', already: 'Already in', invited: 'Join link sent', failed: 'Failed', sent: 'Sent' };
+
+  /** Recent WhatsApp work (group adds, messages, schedules) with who each person was and what happened to them. */
+  function waActivity() {
+    if (!activity) return { items: [] };
+    const known = people();
+    const nameOf = (phone) => (known.get(last10(phone)) || {}).name || '';
+    const waiting = jobsOpen.all().map(parseJob).map((j) => {
+      const v = jobView(j);
+      return { id: j.id, at: new Date(j.created_at).toISOString(), kind: 'group', title: `Adding ${v.total} to ${j.data.groupName || 'a group'}`, detail: j.status === 'waiting' ? 'Waiting for WhatsApp. It carries on by itself.' : `${v.done} of ${v.total} done`,
+        ok: true, warn: j.status === 'waiting', who: j.actor.name || j.actor.role, group: j.data.groupName || '', status: j.status === 'waiting' ? 'waiting for WhatsApp' : 'in progress', total: v.total,
+        added: v.added, invited: v.invited, failed: v.failed, sent: 0, errors: Object.values(j.data.errors).slice(-3).map(String),
+        people: j.data.numbers.map((n) => ({ name: nameOf(n), phone: last10(n), outcome: OUTCOME[j.data.results[n]] || 'Waiting', bad: j.data.results[n] === 'failed' })) };
+    });
+    const items = waiting.concat(activity.loadActivity({ limit: 400 }).filter((e) => WA_CATEGORIES.has(e.category)).slice(0, 120).map((e) => {
+      const m = e.meta || {};
+      let list = [];
+      if (e.category === 'members' && m.results) {
+        list = Object.entries(m.results).map(([num, outcome]) => ({ name: nameOf(num), phone: last10(num), outcome: OUTCOME[outcome] || String(outcome), bad: outcome === 'failed' }));
+      } else if (Array.isArray(m.results)) {
+        list = m.results.slice(0, 200).map((r) => ({ name: r.name || nameOf(r.number), phone: last10(r.number), outcome: r.ok ? 'Sent' : (r.error || 'Failed'), bad: !r.ok }));
+      }
+      return {
+        id: e.id, at: e.at, kind: e.category === 'members' ? 'group' : e.category === 'send' ? 'message' : 'other',
+        title: e.title, detail: e.detail || '', ok: e.ok !== false && e.type !== 'err', warn: e.type === 'warn',
+        who: e.actor ? e.actor.name || e.actor.role : '', group: m.group || '', status: m.status || '', total: m.total || 0,
+        added: m.added || 0, invited: m.invited || 0, failed: m.failed || 0, sent: m.sent || 0,
+        errors: (m.errors || []).slice(-5).map(String), people: list,
+      };
+    }));
+    return { items };
+  }
+
   /* ── Reminders ─────────────────────────────────────────────────── */
 
   /** One notification a day, between 9am and 9pm, for programs of the last week still not marked. */
@@ -295,6 +453,10 @@ function createAttendance({
     };
     const timer = setInterval(tick, everyMs);
     if (timer.unref) timer.unref();
+    // Saved group adds: carry on after a restart, and as soon as WhatsApp is back.
+    const jobs = setInterval(() => { runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`)); }, 20000);
+    if (jobs.unref) jobs.unref();
+    runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`));
   }
 
   /* ── HTTP ──────────────────────────────────────────────────────── */
@@ -392,29 +554,18 @@ function createAttendance({
       const ids = new Set(Array.isArray(data.rowIds) ? data.rowIds : []);
       const picked = p.volunteers.filter((v) => ids.has(v.rowId) && last10(v.phone).length === 10).slice(0, 50);
       if (!data.groupJid || !picked.length) throw fail(400, 'Choose a group and at least one person.');
-      const jobId = whatsApp().add(String(data.groupJid), picked.map((v) => `91${last10(v.phone)}`), {
-        role: who.actor.role, name: who.actor.displayName, username: who.actor.username,
-      });
-      return { jobId, total: picked.length };
+      whatsApp(); // only while WhatsApp is connected; after that the job carries on by itself
+      const job = addToGroup(who.actor, String(data.groupJid), picked);
+      return { jobId: job.id, total: job.data.numbers.length };
+    }
+    if (method === 'GET' && path === 'wa-activity') return { state: waState(), ...waActivity() };
+    if (method === 'GET' && path === 'group-members') {
+      return { phones: await whatsApp().members(String(query.jid || '')) };
     }
     if (method === 'GET' && path === 'group-job') {
-      const job = whatsApp().job(String(query.job || ''));
-      if (!job) throw fail(404, 'Job not found.');
-      if (job.status === 'done') {
-        const why = (digits) => {
-          const line = (job.errors || []).find((e) => String(e).startsWith(`${digits}:`));
-          return line ? String(line).slice(digits.length + 1).trim() : 'not reached';
-        };
-        const group = job.groupName ? ` ${job.groupName}` : '';
-        for (const v of program().volunteers) {
-          const digits = `91${last10(v.phone)}`;
-          const result = job.results[digits];
-          if (result === 'added' || result === 'already') ev.updateVolunteer({ rowId: v.rowId, inGroup: true, groupNote: `Added to${group}`.trim() });
-          else if (result === 'invited') ev.updateVolunteer({ rowId: v.rowId, inviteSent: true, groupNote: 'Not added: join link sent instead' });
-          else if (result === 'failed') ev.updateVolunteer({ rowId: v.rowId, groupNote: `Not added: ${why(digits)}` });
-        }
-      }
-      return { status: job.status, done: job.done, total: job.total, added: job.added || 0, invited: job.invited || 0, errors: job.errors.slice(-5) };
+      const row = jobGet.get(String(query.job || ''));
+      if (!row) throw fail(404, 'Job not found.');
+      return jobView(parseJob(row));
     }
     throw fail(404, 'Not found');
   }
@@ -444,7 +595,7 @@ function createAttendance({
     return true;
   }
 
-  return { handle, remind, eventNotices, start, makeLink, openLink };
+  return { handle, remind, eventNotices, runJobs, start, makeLink, openLink };
 }
 
 module.exports = { createAttendance, TEAM_ROLES };

@@ -316,6 +316,18 @@ const MIGRATIONS = [
      sent TEXT NOT NULL DEFAULT '{}',
      PRIMARY KEY (campaign_id, phone_key)
    ) STRICT`,
+  // Group adds from the attendance desk: kept so a job carries on after WhatsApp drops or Sandesha restarts
+  `CREATE TABLE group_add_jobs (
+     id TEXT PRIMARY KEY,
+     group_jid TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'queued',
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL,
+     retry_at INTEGER NOT NULL DEFAULT 0,
+     actor TEXT NOT NULL DEFAULT '{}',
+     data TEXT NOT NULL DEFAULT '{}'
+   ) STRICT;
+   CREATE INDEX group_add_jobs_status ON group_add_jobs (status)`,
 ];
 
 function openDb(file = process.env.SANDESHA_DB_FILE || path.join(__dirname, 'sandesha.db')) {
