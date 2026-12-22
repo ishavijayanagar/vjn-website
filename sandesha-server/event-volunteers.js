@@ -59,7 +59,7 @@ function ieMonth(raw, at = Date.now()) {
   return `${MONTHS[month - 1]}-${year}`;
 }
 
-function createEventVolunteers({ db, listings, now = () => Date.now() }) {
+function createEventVolunteers({ db, listings, now = () => Date.now(), onChange = () => {} }) {
   const q = {
     all: db.prepare('SELECT row_id, kind, event_id, data FROM event_vols'),
     byId: db.prepare('SELECT row_id, kind, event_id, data FROM event_vols WHERE row_id = ?'),
@@ -73,9 +73,42 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
   const stamp = () => new Date(now() + TZ_OFFSET_MS).toISOString().slice(0, 19);
   const parse = (r) => ({ ...JSON.parse(r.data), row_id: r.row_id, kind: r.kind, event_id: r.event_id });
 
+  /** A volunteer's row as the Sheet shows it: one tab per month of the event ("Dec 2026"). */
+  function sheetRow(v) {
+    const need = q.need.get(String(v.event_id));
+    const needData = need ? JSON.parse(need.data) : {};
+    const snap = snapshot(v.event_id);
+    const date = (String((snap && snap.startdate) || needData.startdate || '').match(/^\d{4}-\d{2}-\d{2}/) || [''])[0]
+      || String(v.updated_at || '').slice(0, 10);
+    const att = String(v.attended || '').toLowerCase();
+    return {
+      month: date.slice(0, 7), 'event date': date, 'event name': (snap && snap.title) || needData.event_title || v.event_title || '',
+      name: v.volunteer_name || '', phone: v.phone || '', area: v.area_of_stay || '', 'ie completion': v.ie_completion || '',
+      attended: att === 'yes' ? 'Present' : att === 'no' ? 'Absent' : '', 'attendance time': v.attendance_at || '',
+      remarks: v.volunteer_remarks || '', 'added by': v.added_by || '', source: v.source || '',
+      'checked in': v.checked_in_at ? 'yes' : '', 'whatsapp group': yes(v.in_wa_group) ? 'yes' : '', updated: v.updated_at || '',
+    };
+  }
+
+  function mirror(obj, op = 'upsert') {
+    try { onChange('attendance', op, obj.row_id, sheetRow(obj)); } catch { /* the database is the record; the Sheet is a copy */ }
+  }
+
   function write(obj) {
     const { row_id, kind, event_id, ...rest } = obj;
     q.put.run(row_id, kind, String(event_id || ''), JSON.stringify(rest));
+    if (kind === 'volunteer') mirror(obj);
+  }
+
+  /** Queue every volunteer row for the Sheet (first time, or to repair it). */
+  function resyncSheet() {
+    let n = 0;
+    for (const raw of q.all.all()) {
+      if (raw.kind !== 'volunteer') continue;
+      mirror(parse(raw));
+      n++;
+    }
+    return n;
   }
 
   /** { eventId: number of volunteers added } for the Programs progress line. */
@@ -172,6 +205,43 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
       return String(a.startdate || '').localeCompare(String(b.startdate || ''));
     });
     return { items, counts: { unmet, awaitingAttendance } };
+  }
+
+  /** Events the attendance team made themselves (not in the Programs list). Shaped like needs().items. */
+  function customEvents() {
+    const items = [];
+    const vols = {};
+    for (const raw of q.all.all()) {
+      const r = parse(raw);
+      if (r.kind === 'volunteer' && r.event_id) (vols[r.event_id] = vols[r.event_id] || []).push(r);
+    }
+    for (const raw of q.all.all()) {
+      const r = parse(raw);
+      if (r.kind !== 'need' || r.custom !== 'yes') continue;
+      const list = (vols[r.event_id] || []).map(view).sort((a, b) => a.name.localeCompare(b.name));
+      items.push({
+        id: r.event_id, title: r.event_title || '', date: r.startdate || '', startdate: r.startdate || '', enddate: r.startdate || '',
+        slots: [], timings: r.timings || '', status: '', open: false, needed: 0, handled: true, custom: true,
+        volunteers: list, addedCount: list.length,
+      });
+    }
+    return items;
+  }
+
+  /** An event that is not in the programs list, so activities that were never announced can still take attendance. */
+  function createEvent(actor, data) {
+    const title = String((data && data.title) || '').trim().slice(0, 120);
+    const startdate = String((data && data.date) || '').trim();
+    if (!title) throw new Error('Event name is required.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startdate)) throw new Error('Choose the date of the event.');
+    const t = stamp();
+    const eventId = `custom-${crypto.randomUUID()}`;
+    write({
+      row_id: crypto.randomUUID(), kind: 'need', event_id: eventId, custom: 'yes', event_title: title, event_date: startdate,
+      startdate, timings: String((data && data.timings) || '').trim().slice(0, 60), needed: '0', handled: 'yes',
+      handled_at: t, handled_by: (actor && actor.username) || '', created_by: (actor && actor.username) || '', updated_at: t,
+    });
+    return { success: true, id: eventId };
   }
 
   function saveNeed(actor, data) {
@@ -315,6 +385,7 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
     const row = volunteerRow(data && data.rowId);
     if (!row) throw new Error('Volunteer row not found.');
     q.del.run(row.row_id);
+    mirror(row, 'delete');
     return { success: true };
   }
 
@@ -431,8 +502,8 @@ function createEventVolunteers({ db, listings, now = () => Date.now() }) {
   }
 
   return {
-    counts, snapshot, needs, needFor, saveNeed, addVolunteer, checkIn, updateVolunteer, deleteVolunteer, markInGroup,
-    dueAttendanceReminders, markReminded, importRows, setForm, adopt, receiveFormResponses, write, digits,
+    counts, snapshot, needs, customEvents, createEvent, needFor, saveNeed, addVolunteer, checkIn, updateVolunteer, deleteVolunteer, markInGroup,
+    dueAttendanceReminders, markReminded, importRows, setForm, adopt, receiveFormResponses, write, digits, resyncSheet,
   };
 }
 

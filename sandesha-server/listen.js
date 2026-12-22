@@ -3910,8 +3910,8 @@ const vjnListings = createListings({
   evCounts: () => (vjnEv ? vjnEv.counts() : {}),
   onChange: (resource, op, key, row) => mirrorChange(resource, op, key, row),
 });
-// Event volunteers and website enquiries live only in the database: nothing about them is copied to a Sheet.
-vjnEv = createEventVolunteers({ db: vjnDb, listings: vjnListings });
+// Website enquiries live only in the database. Event volunteers (attendance) are also copied to the Sheet, one tab per month.
+vjnEv = createEventVolunteers({ db: vjnDb, listings: vjnListings, onChange: mirrorChange });
 const vjnContent = createContent({ db: vjnDb, onChange: mirrorChange });
 const vjnInquiries = createInquiries({ db: vjnDb });
 const vjnVolInterests = createVolInterests({

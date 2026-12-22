@@ -105,6 +105,8 @@ const EV_HEADERS = [
 // (run from the Apps Script editor). Until it is linked, the tabs are made in this spreadsheet.
 const CHECKIN_SHEET_ID_PROP = "CHECKIN_SHEET_ID";
 // Volunteer interests entered by the team (the vol_interests table): one tab per month, in their own Google Sheet (link it with setInterestSheet).
+const ATTENDANCE_SHEET_ID_PROP = "ATTENDANCE_SHEET_ID";
+const ATTENDANCE_HEADERS = ["Event Date", "Event Name", "Name", "Phone", "Area", "IE Completion", "Attended", "Attendance Time", "Remarks", "Added By", "Source", "Checked In", "WhatsApp Group", "Updated"];
 const INTEREST_SHEET_ID_PROP = "INTEREST_SHEET_ID";
 // Only these go to the sheet: nothing else about a person is copied there.
 const INTEREST_HEADERS = [
@@ -770,6 +772,9 @@ function vjnTable_(tbl) {
   if (tbl === "programTitles") return { sheet: PROGRAM_TITLES_SHEET, headers: PROGRAM_TITLE_HEADERS, key: "title" };
   if (tbl === "promos") return { sheet: PROMOTIONS_SHEET, headers: PROMO_HEADERS, key: "id" };
   if (tbl === "checkins") return { sheet: "", headers: CHECKIN_HEADERS.concat(["id"]), key: "id", monthly: true };
+  if (tbl === "attendance") {
+    return { sheet: "", headers: ATTENDANCE_HEADERS.concat(["id"]), key: "id", monthly: true, bookProp: ATTENDANCE_SHEET_ID_PROP };
+  }
   if (tbl === "ev") return { sheet: EVENT_VOLUNTEERS_SHEET, headers: EV_HEADERS.concat(["pi_synced"]), key: "row_id" };
   if (tbl === "volInterests") {
     return { sheet: "", headers: INTEREST_HEADERS.concat(["id"]), key: "id", monthly: true, bookProp: INTEREST_SHEET_ID_PROP };
@@ -838,6 +843,15 @@ function checkinTabName_(month) {
 function checkinBook_() {
   const id = PropertiesService.getScriptProperties().getProperty(CHECKIN_SHEET_ID_PROP);
   return id ? SpreadsheetApp.openById(id) : null;
+}
+
+/** Optional: a separate spreadsheet for the monthly attendance tabs. Without it they go in this spreadsheet. */
+function setAttendanceSheet(urlOrId) {
+  const m = String(urlOrId || "").match(/\/d\/([a-zA-Z0-9_-]+)/);
+  const id = m ? m[1] : String(urlOrId || "").trim();
+  if (!id) throw new Error("Pass the sheet URL or ID.");
+  SpreadsheetApp.openById(id);
+  PropertiesService.getScriptProperties().setProperty(ATTENDANCE_SHEET_ID_PROP, id);
 }
 
 /** Links the Google Sheet that holds the monthly volunteering-interest tabs. */

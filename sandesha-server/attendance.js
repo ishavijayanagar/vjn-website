@@ -12,8 +12,9 @@
  *   GET  /attendance/programs              team
  *   GET  /attendance/program?id=           team | link
  *   POST /attendance/mark   { rowId, attended }                 team | link
- *   POST /attendance/add    { name, phone, area, attended }     team | link
+ *   POST /attendance/add    { name, phone, area, remarks, attended }     team | link
  *   POST /attendance/details { rowId, area, ieCompletion }      team | link: fill in what is missing
+ *   POST /attendance/event { title, date, timings? }            team: an event that is not in Programs
  *   POST /attendance/read   { text } or { base64, mimeType }    team | link: names from a list, nothing saved
  *   GET  /attendance/people?q=             team: search · link: a full 10-digit number only
  *   GET  /attendance/qr?url=               team | link
@@ -86,7 +87,7 @@ function createAttendance({
     return map;
   }
 
-  const programs = () => ev.needs().items;
+  const programs = () => [...ev.needs().items, ...ev.customEvents()];
 
   function findProgram(id) {
     const p = programs().find((x) => x.id === String(id || ''));
@@ -110,7 +111,7 @@ function createAttendance({
       const past = known.get(last10(v.phone));
       const before = past ? [...past.attended].filter((id) => id !== p.id).length : 0;
       const out = {
-        rowId: v.rowId, name: v.name, area: v.area, ie: v.ieCompletion, attended: v.attended, checkedIn: v.checkedIn === 'yes',
+        rowId: v.rowId, name: v.name, area: v.area, ie: v.ieCompletion, remarks: v.remarks, attended: v.attended, checkedIn: v.checkedIn === 'yes',
         tag: before === 0 ? 'First time' : before >= REGULAR_AFTER ? 'Regular' : '',
         phone: team ? last10(v.phone) : mask(v.phone),
       };
@@ -177,6 +178,7 @@ function createAttendance({
         name: String(data.name || '').trim().slice(0, 80),
         area: String(data.area || '').trim().slice(0, 80) || (past ? past.area : ''),
         ieCompletion: data.ieCompletion || (past ? past.ie : ''),
+        remarks: String(data.remarks || '').trim().slice(0, 200),
       });
       row = find();
     }
@@ -288,6 +290,10 @@ function createAttendance({
       if (!area) throw fail(400, 'Area of stay is required.');
       ev.updateVolunteer({ rowId: data.rowId, area, ieCompletion: data.ieCompletion });
       return { success: true };
+    }
+    if (method === 'POST' && path === 'event') {
+      teamOnly(who);
+      return ev.createEvent(who.actor, data);
     }
     if (method === 'POST' && path === 'read') return readList(data, who);
     if (method === 'GET' && path === 'people') {

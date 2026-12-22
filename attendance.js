@@ -220,13 +220,17 @@
     loadPrograms();
   });
 
-  /* ── WhatsApp status (top right) ── */
+  /* ── WhatsApp status (a dot on the profile button, and a line inside the profile) ── */
 
   var waTimer;
+  var waNow = "connecting";
   function showWa(state) {
-    $("wa").dataset.state = state;
-    $("wa").title = "WhatsApp " + state;
-    $("waText").textContent = state.charAt(0).toUpperCase() + state.slice(1);
+    waNow = state;
+    $("me").dataset.state = state; // the dot on the profile button
+    if ($("wa")) { // the line inside the profile page, while it is open
+      $("wa").dataset.state = state;
+      $("waText").textContent = state.charAt(0).toUpperCase() + state.slice(1);
+    }
   }
   function checkWa() {
     clearTimeout(waTimer);
@@ -297,7 +301,7 @@
     $("title").textContent = title;
     $("subtitle").textContent = sub || "";
     $("back").hidden = !back;
-    $("today").textContent = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+    $("newEvent").hidden = true;
     paintMe();
   }
 
@@ -314,16 +318,36 @@
     }).sort(function (a, b) {
       return (tab === "soon" ? 1 : -1) * String(a.startdate).localeCompare(String(b.startdate));
     });
-    $("view").innerHTML = list.length ? list.map(function (p) {
+    $("newEvent").hidden = !(TEAM && token);
+    $("view").innerHTML = (list.length ? list.map(function (p) {
       var marked = p.present + p.absent;
       return '<article class="card"><button type="button" class="card-share" data-share="' + esc(p.id) + '" aria-label="Share ' + esc(p.title) + ' with its coordinator"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.share + "</svg></button>" +
         '<button type="button" class="card-open" data-open="' + esc(p.id) + '"><h3>' + esc(p.title) + '</h3><p class="meta">' + esc(dateLabel(p)) + "</p>" +
         progress(marked, p.total) + '<p class="meta">' + (p.total ? marked + " of " + p.total + " marked" : "No volunteers yet — tap to add") + "</p></button></article>";
-    }).join("") : '<p class="empty">' + (tab === "todo" ? "All caught up. Nothing to mark." : tab === "soon" ? "No upcoming programs." : "Nothing finished yet.") + "</p>";
+    }).join("") : '<p class="empty">' + (tab === "todo" ? "All caught up. Nothing to mark." : tab === "soon" ? "No upcoming programs." : "Nothing finished yet.") + "</p>");
+  }
+
+  function eventSheet() {
+    var today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    openSheet("New event", '<p class="lead">For an activity that is not in the programs list. You can add volunteers right after.</p><form id="eventForm" autocomplete="off">' +
+      '<label class="field"><span class="lbl">Event name</span><input name="title" maxlength="120" placeholder="e.g. Sunday seva" required/></label>' +
+      '<div class="pair"><label class="field"><span class="lbl">Date</span><input name="date" type="date" value="' + today + '" required/></label>' +
+      '<label class="field"><span class="lbl">Timings <i>optional</i></span><input name="timings" maxlength="60" placeholder="6 – 8 am"/></label></div>' +
+      '<p class="error" role="alert"></p><button class="btn primary wide">Create event</button></form>');
+    $("eventForm").elements.title.focus();
+  }
+
+  function submitEvent(form) {
+    var button = form.querySelector("button"), error = form.querySelector(".error");
+    button.disabled = true;
+    call("/attendance/event", { title: form.elements.title.value, date: form.elements.date.value, timings: form.elements.timings.value }).then(function (data) {
+      closeSheet();
+      return loadPrograms().then(function () { openProgram(data.id); });
+    }).catch(function (err) { button.disabled = false; error.textContent = err.message || "Could not create the event."; });
   }
 
   function rowHtml(v) {
-    var sub = [v.phone, v.area].filter(Boolean).join(" · ");
+    var sub = [v.phone ? '<span class="num">' + esc(v.phone) + "</span>" : "", esc(v.area || ""), esc(v.remarks || "")].filter(Boolean).join(" · ");
     var btn = function (val, label, cls) {
       return '<button type="button" class="' + cls + '" data-mark="' + esc(v.rowId) + '" data-val="' + val + '" aria-pressed="' + (v.attended === val) + '"' + (current.canMark ? "" : " disabled") + ">" + label + "</button>";
     };
@@ -331,9 +355,12 @@
       ? '<div class="contact"><a class="btn" href="tel:+91' + digits(v.phone) + '">Call</a><a class="btn" target="_blank" rel="noopener" href="' +
         esc(waLink("Namaskaram " + v.name + " 🙏 We missed you at " + current.title + ".", digits(v.phone))) + '">WhatsApp</a></div>'
       : "";
-    return '<div class="row"><div class="who"><b>' + esc(v.name) + (v.tag ? '<em class="tag">' + esc(v.tag) + "</em>" : "") + "</b><span>" + esc(sub) +
-      (v.checkedIn ? " · checked in" : "") + '</span>' +
-      (v.area && v.ie || String(v.rowId).indexOf("tmp-") === 0 ? "" : '<button type="button" class="missing" data-details="' + esc(v.rowId) + '">Add missing details</button>') + '</div><div class="mark">' + btn("yes", "Present", "yes") + btn("no", "Absent", "no") + "</div>" + contact + "</div>";
+    var state = v.attended === "yes" ? " is-yes" : v.attended === "no" ? " is-no" : "";
+    var missing = v.area && v.ie || String(v.rowId).indexOf("tmp-") === 0 ? ""
+      : '<button type="button" class="missing" data-details="' + esc(v.rowId) + '">Add missing details</button>';
+    return '<div class="row' + state + '"><div class="who"><div class="name"><b>' + esc(v.name) + "</b>" + (v.tag ? '<em class="tag">' + esc(v.tag) + "</em>" : "") +
+      '</div><p class="sub">' + sub + (v.checkedIn ? " · checked in" : "") + "</p>" + missing + "</div>" +
+      '<div class="seg" role="group" aria-label="Attendance for ' + esc(v.name) + '">' + btn("yes", "Present", "yes") + btn("no", "Absent", "no") + "</div>" + contact + "</div>";
   }
 
   function renderRows() {
@@ -341,24 +368,38 @@
     var rows = current.volunteers.filter(function (v) {
       return !q || (v.name + " " + v.phone + " " + v.area).toLowerCase().indexOf(q) >= 0;
     });
-    $("rows").innerHTML = rows.length ? rows.map(rowHtml).join("")
-      : '<p class="empty">' + (current.loading ? "Loading…" : q ? "No one matches." : "No volunteers yet. Tap Add to put the first one in.") + "</p>";
     var total = current.volunteers.length;
-    var marked = current.volunteers.filter(function (v) { return v.attended; }).length;
-    $("progress").innerHTML = progress(marked, total) + '<p class="meta">' + marked + " of " + total + " marked" +
-      (current.canMark ? "" : " · marking opens on the day of the program") + "</p>";
+    var present = current.volunteers.filter(function (v) { return v.attended === "yes"; }).length;
+    var absent = current.volunteers.filter(function (v) { return v.attended === "no"; }).length;
+    var marked = present + absent;
+    $("rows").innerHTML = rows.length ? rows.map(rowHtml).join("")
+      : current.loading ? '<p class="empty">Loading…</p>'
+      : q ? '<p class="empty">No one matches.</p>'
+      : '<div class="empty-card"><p>No volunteers yet.</p><button type="button" class="btn primary" data-nav="add">Add the first volunteer</button></div>';
+    // The summary keeps its elements, so the bar glides to the new value instead of being redrawn.
+    $("sumMarked").textContent = marked;
+    $("sumTotal").textContent = total;
+    $("chipYes").textContent = present + " present";
+    $("chipNo").textContent = absent + " absent";
+    $("barFill").style.transform = "scaleX(" + (total ? marked / total : 0) + ")";
+    $("sumNote").textContent = current.canMark ? "" : "Marking opens on the day of the program.";
+    $("sumNote").hidden = current.canMark;
     var extra = "";
-    if (current.canMark && total > marked) extra += '<button type="button" class="btn" data-act="all">Mark the other ' + (total - marked) + " present</button>";
-    if (TEAM && total && marked === total) extra += '<button type="button" class="btn primary" data-act="group">Add to WhatsApp group</button>';
+    if (current.canMark && total > marked) extra += '<button type="button" class="btn primary wide" data-act="all">Mark the other ' + (total - marked) + " present</button>";
     $("extra").innerHTML = extra;
+    $("extra").hidden = !extra;
+    // Under the last row, where the person's thumb just was, so there is nothing to scroll back for.
+    $("after").innerHTML = TEAM && total && marked === total ? '<button type="button" class="btn primary wide" data-act="group">Add to WhatsApp group</button>' : "";
   }
 
   function renderRoster() {
     header(current.title, dateLabel(current), TEAM);
     var had = document.activeElement && document.activeElement.id === "find";
     if (!$("rows")) {
-      $("view").innerHTML = '<div id="progress"></div><input type="search" id="find" class="search" placeholder="Search name or number" aria-label="Search volunteers"/>' +
-        '<div id="rows"></div><div class="btn-row" id="extra"></div>';
+      $("view").innerHTML = '<section class="sum" id="progress"><p class="sum-count"><b id="sumMarked">0</b> of <span id="sumTotal">0</span> marked</p>' +
+        '<p class="chips"><span class="chip yes" id="chipYes"></span><span class="chip no" id="chipNo"></span></p>' +
+        '<div class="bar" aria-hidden="true"><i id="barFill"></i></div><p class="meta" id="sumNote" hidden></p><div class="sum-act" id="extra" hidden></div></section>' +
+        '<input type="search" id="find" class="search" placeholder="Search name or number" aria-label="Search volunteers"/><div id="rows"></div><div class="after" id="after"></div>';
     }
     $("find").value = query;
     $("find").hidden = current.volunteers.length <= 6;
@@ -384,9 +425,7 @@
   // WhatsApp status, then the avatar. Without a sign-in only the status shows.
   function paintMe() {
     var on = !!(TEAM && token);
-    $("me").disabled = !on;
-    $("meInitial").hidden = !on;
-    $("meInitial").textContent = myName().charAt(0).toUpperCase();
+    $("me").hidden = !on;
     if (on) $("me").setAttribute("aria-label", "Your account, " + myName());
     else $("me").removeAttribute("aria-label");
   }
@@ -398,12 +437,18 @@
   }
 
   // A small menu under the avatar. Tapping outside (or Esc) closes it.
+  /* The profile page: who is signed in, today's date, WhatsApp, reminders and sign out. */
   function fillModal() {
     var on = remindersOn();
+    var today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    var state = waNow.charAt(0).toUpperCase() + waNow.slice(1);
     $("modal").innerHTML =
-      '<h2 id="modalTitle">' + esc(myName()) + "</h2>" +
+      '<div class="prof-head"><i class="avatar big" aria-hidden="true">' + esc(myName().charAt(0).toUpperCase()) + '</i><div><h2 id="modalTitle">' + esc(myName()) + "</h2><p>" + esc(today) + "</p></div>" +
+      '<button type="button" class="icon-btn" data-act="close-modal" aria-label="Close">✕</button></div>' +
+      '<div class="prof-list"><div class="pop-row static"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1.4-3.9A8 8 0 1 1 9.9 18.6L5 19Z"/></svg>WhatsApp' +
+      '<span class="wa" id="wa" data-state="' + esc(waNow) + '"><i aria-hidden="true"></i><span id="waText">' + esc(state) + "</span></span></div>" +
       '<button type="button" class="pop-row" data-act="remind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg>Reminders<span class="' + (on ? "is-on" : "is-off") + '">' + (on ? "On" : "Turn on") + "</span></button>" +
-      '<button type="button" class="pop-row danger" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg>Sign out</button>';
+      '<button type="button" class="pop-row danger" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg>Sign out</button></div>';
   }
 
   function renderLogin(error, rise) {
@@ -477,7 +522,8 @@
       '<p class="error" id="readState" role="status"></p><form id="addForm" autocomplete="off">' +
       '<label class="field">Mobile number<input name="phone" type="tel" inputmode="numeric" maxlength="16" required/></label>' +
       '<label class="field">Name<input name="name" required/></label><div id="hints"></div>' +
-      ieField("") + '<label class="field">Area of stay<input name="area" required/></label><p class="error" role="alert"></p>' +
+      ieField("") + '<label class="field">Area of stay<input name="area" required/></label>' +
+      '<label class="field">Remarks (optional)<input name="remarks" maxlength="200"/></label><p class="error" role="alert"></p>' +
       '<button class="btn primary wide">' + (current.canMark ? "Add and mark present" : "Add to the list") + "</button></form>");
     $("addForm").elements.phone.focus();
   }
@@ -600,7 +646,7 @@
     if (!goodMonth(ie)) { error.textContent = "Enter the IE month as YYYY-MM, for example 2024-05."; f.ie.focus(); return; }
     if (!area) { error.textContent = "Enter their area of stay."; f.area.focus(); return; }
     var attended = current.canMark ? "yes" : "";
-    var body = { id: current.id, phone: phone, name: name, area: area, ieCompletion: ie, attended: attended };
+    var body = { id: current.id, phone: phone, name: name, area: area, ieCompletion: ie, attended: attended, remarks: f.remarks.value.trim() };
     closeSheet();
     addPerson(body);
     renderRows();
@@ -805,6 +851,7 @@
       current.volunteers.filter(function (v) { return !v.attended; }).forEach(function (v) { mark(v.rowId, "yes"); });
       renderRows();
     } else if (d.act === "group") groupSheet();
+    else if (d.act === "new-event") eventSheet();
     else if (d.act === "remind") turnOnReminders();
     else if (d.act === "signout") {
       if (!queue.length || confirm(queue.length + " changes have not been sent yet. Sign out and send them after the next sign-in?")) signOut();
@@ -856,6 +903,7 @@
     e.preventDefault();
     var form = e.target;
     if (form.id === "addForm") submitAdd(form);
+    else if (form.id === "eventForm") submitEvent(form);
     else if (form.id === "groupForm") submitGroup(form);
     else if (form.id === "listForm") submitList(form);
     else if (form.id === "detailsForm") submitDetails(form);
