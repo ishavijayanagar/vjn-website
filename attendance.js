@@ -542,7 +542,12 @@
   }
 
   function addSheet() {
-    openSheet("Add volunteer", '<div class="upload"><button type="button" class="btn" data-pick="listFile">Upload a list</button><button type="button" class="btn" data-pick="photoFile">✦ Read a photo (AI)</button></div>' +
+    openSheet("Add volunteer", '<div class="upload" role="group" aria-label="Bring in a list">' +
+      '<button type="button" class="tile" data-pick="listFile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><b>Upload file</b><small>CSV or text</small></button>' +
+      '<button type="button" class="tile" data-pick="photoFile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></svg><b>Read a photo</b><small>AI reads it</small></button>' +
+      '<button type="button" class="tile" data-act="paste-open" aria-expanded="false" aria-controls="pastePanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9V4Zm-2 1H5v15h14V5h-2M8 12h8M8 16h5"/></svg><b>Paste data</b><small>From a Sheet</small></button></div>' +
+      '<div class="paste" id="pastePanel" hidden><label class="field">Paste the list<textarea id="pasteBox" rows="6" placeholder="Asha, 9876543210, Vijayanagar, 2024-05&#10;Ravi, 9123456780, MC Layout, 2023-11" spellcheck="false"></textarea></label>' +
+      '<p class="meta">One person per line: name, number, area, IE month.</p><button type="button" class="btn primary wide" data-act="paste-read">Read this list</button></div>' +
       '<input type="file" id="listFile" accept=".csv,.txt,.tsv,text/plain,text/csv"/><input type="file" id="photoFile" accept="image/*"/>' +
       '<p class="error" id="readState" role="status"></p><form id="addForm" autocomplete="off">' +
       '<label class="field">Mobile number<input name="phone" type="tel" inputmode="numeric" maxlength="16" required/></label>' +
@@ -590,6 +595,22 @@
         state.textContent = err.status ? err.message : "You need network to read a list.";
         input.value = "";
       });
+  }
+
+  /* A list pasted into the box is read the same way as an uploaded file. */
+  function readPasted() {
+    var text = $("pasteBox").value.trim();
+    var state = $("readState");
+    var id = current.id;
+    if (!text) { state.textContent = "Paste the list first."; $("pasteBox").focus(); return; }
+    state.textContent = "Reading the list…";
+    call("/attendance/read", { id: id, text: text }, null, 15000)
+      .then(function (data) {
+        if (!current || current.id !== id || !state.isConnected) return;
+        found = data.rows;
+        reviewSheet();
+      })
+      .catch(function (err) { state.textContent = err.status ? err.message : "You need network to read a list."; });
   }
 
   function reviewSheet() {
@@ -1010,6 +1031,8 @@
     else if (d.act === "act-close") history.back();
     else if (d.act === "act-filter") { actFilter = d.f; renderActivity(); }
     else if (d.act === "copy") copyText(d.text, el);
+    else if (d.act === "paste-open") { var panel = $("pastePanel"); panel.hidden = !panel.hidden; el.setAttribute("aria-expanded", String(!panel.hidden)); if (!panel.hidden) $("pasteBox").focus(); }
+    else if (d.act === "paste-read") readPasted();
     else if (d.act === "hand-open") handSheet(d.job);
     else if (d.act === "hand-all") { var hb = el.closest("form").querySelectorAll('input[name="phone"]:not(:disabled)'), allOn = [].every.call(hb, function (b) { return b.checked; }); [].forEach.call(hb, function (b) { b.checked = !allOn; }); el.textContent = allOn ? "Select all" : "Clear all"; }
     else if (d.act === "act-toggle") { var card = el.closest(".act-card"); var on = card.classList.toggle("is-open"); el.setAttribute("aria-expanded", String(on)); }
@@ -1040,6 +1063,7 @@
   });
 
   document.addEventListener("input", function (e) {
+    if (e.target.id === "pasteBox" && $("readState")) $("readState").textContent = "";
     // Once a number is flagged, the message clears as soon as it is right.
     if (e.target.name === "phone" && e.target.getAttribute("aria-invalid")) checkPhone(e.target);
     if (e.target.id === "find") { query = e.target.value; renderRows(); }

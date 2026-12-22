@@ -112,8 +112,6 @@ input[aria-invalid="true"] { border-color: var(--no); }
 .pw button { position: absolute; right: 2px; top: 6px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--mid); }
 .pw button[aria-pressed="true"] { color: var(--earth); }
 .pw svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.upload { display: flex; gap: 8px; margin-bottom: 14px; }
-.upload .btn { flex: 1; }
 .pick small { display: block; color: var(--mid); font-size: 0.78rem; }
 .person { border: 1px solid var(--border); margin: 0 0 10px; padding: 8px 10px 10px; border-radius: 8px; background: var(--white); }
 .cells { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -273,3 +271,17 @@ input::placeholder { color: #a89f95; }
 .toast { z-index: 9; }
 .act-manual .btn.wide { margin-top: 10px; }
 .act-people li:not(.bad) .why { color: var(--muted); }
+
+/* Add volunteer: three ways to bring in a list, as equal tiles. */
+.upload { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 84px; padding: 10px 6px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--white); color: var(--ink); text-align: center; transition: border-color var(--press) ease, background-color var(--press) ease, scale var(--press) var(--ease-out); }
+.tile svg { width: 24px; height: 24px; margin-bottom: 4px; fill: none; stroke: var(--primary); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tile b { font-size: 0.8rem; font-weight: 700; line-height: 1.2; }
+.tile small { font-size: 0.7rem; line-height: 1.2; color: var(--muted); }
+.tile[aria-expanded="true"] { border-color: var(--primary); background: var(--primary-tint); }
+@media (hover: hover) and (pointer: fine) { .tile:hover { border-color: var(--primary); } }
+.paste { margin-bottom: 14px; }
+.paste textarea { display: block; width: 100%; min-height: 120px; margin-top: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--white); font: 16px/1.45 var(--font-sans); resize: vertical; transition: border-color 150ms ease, box-shadow 150ms ease; }
+.paste textarea:focus-visible { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(207, 69, 32, 0.18); }
+.paste textarea::placeholder { color: #a89f95; }
+.paste .meta { margin: 0 0 10px; }
