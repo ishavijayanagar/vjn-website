@@ -32,6 +32,7 @@ export function renderContacts() {
   }
 
   container.innerHTML = `
+    <div class="btn-row"><button type="button" class="btn secondary" id="ct-refresh">Refresh from WhatsApp</button></div>
     ${entries.length ? `<div class="list-group">${entries.map(([name, number]) => `
       <div class="list-row static">
         <div class="row-main">
@@ -42,6 +43,7 @@ export function renderContacts() {
       </div>`).join('')}</div>` : '<p class="empty">No contacts yet</p>'}
     <button type="button" class="fab" id="ct-fab" aria-label="Add contact">+</button>`;
 
+  container.querySelector('#ct-refresh')?.addEventListener('click', refreshFromWhatsApp);
   container.querySelector('#ct-fab')?.addEventListener('click', () => { showAdd = true; renderContacts(); });
   container.querySelectorAll('[data-del]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -55,6 +57,22 @@ export function renderContacts() {
       }
     });
   });
+}
+
+async function refreshFromWhatsApp(e) {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  btn.textContent = 'Reading contacts…';
+  try {
+    const r = await api('/contacts/refresh', { method: 'POST' });
+    toast(r.added ? `${r.added} new contact${r.added === 1 ? '' : 's'} added` : 'Already up to date', 'ok');
+    window.dispatchEvent(new CustomEvent('sandesha:refresh'));
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Refresh from WhatsApp';
+  }
 }
 
 async function saveContact() {

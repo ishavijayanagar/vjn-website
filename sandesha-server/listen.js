@@ -458,6 +458,7 @@ function isRealPhoneNumber(digits) {
 
 async function syncPhoneBookContacts(waClient) {
   let imported = false;
+  let addedCount = 0;
   try {
     log('[contacts] syncing phone-book contacts from WhatsApp…');
     const waContacts = await waClient.getContacts();
@@ -516,6 +517,7 @@ async function syncPhoneBookContacts(waClient) {
     saveContacts({ contacts: existing });
     log(`[contacts] imported ${added} contacts, ${skipped} already saved, ${cleaned} bad entries removed`);
     imported = true;
+    addedCount = added;
   } catch (err) {
     log(`[contacts] phone-book sync failed: ${err.message}`);
   }
@@ -523,7 +525,7 @@ async function syncPhoneBookContacts(waClient) {
   if (apiHandlers) {
     apiHandlers.warmContactIndex().catch((err) => log('contact index warm:', err.message));
   }
-  return imported;
+  return { ok: imported, added: addedCount };
 }
 
 function resolveContact(name) {
@@ -795,6 +797,11 @@ function wireClientEvents(c) {
       // Recreate API handlers so they always point at the current client
       apiHandlers = createApiHandlers({
         client: c,
+        refreshContacts: async () => {
+          const r = await syncPhoneBookContacts(c);
+          if (r.ok) stateStore.setJson('contacts_imported', { at: new Date().toISOString() }); // restarts the monthly clock
+          return r;
+        },
         promoJobsDb: vjnDb,
         savePromoLocal: async (token, fields) => {
           const who = vjnUsers.verify(token);
@@ -864,7 +871,7 @@ function wireClientEvents(c) {
         if (last && Date.now() - Date.parse(last.at) < 30 * 24 * 60 * 60 * 1000) return;
         if (vjnAttendance.busy()) { setTimeout(trySync, 5 * 60 * 1000); return; }
         syncPhoneBookContacts(c)
-          .then((ok) => { if (ok) stateStore.setJson('contacts_imported', { at: new Date().toISOString() }); })
+          .then((r) => { if (r.ok) stateStore.setJson('contacts_imported', { at: new Date().toISOString() }); })
           .catch((err) => log('contact sync:', err.message));
       };
       setTimeout(trySync, 10 * 60 * 1000);

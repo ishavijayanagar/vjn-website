@@ -363,6 +363,25 @@ async function run() {
     assert.strictEqual(deps.loadSchedules().length, 0);
   });
 
+  await test('POST /contacts/refresh pulls the phone book now, one at a time, and reports what is new', async () => {
+    let calls = 0;
+    let release;
+    const h = createApiHandlers(makeDeps({ refreshContacts: () => { calls++; return new Promise((r) => { release = () => r({ ok: true, added: 3 }); }); } }));
+    const run = () => { const res = mockRes(); return h.handleRequest({ method: 'POST' }, res, { pathname: '/contacts/refresh', query: {} }, () => true).then(() => res); };
+    const first = run();
+    await new Promise((r) => setTimeout(r, 10));
+    const second = await run(); // while the first is still reading
+    assert.strictEqual(second.statusCode, 409);
+    release();
+    const done = await first;
+    assert.strictEqual(JSON.parse(done.body).added, 3);
+    assert.strictEqual(calls, 1);
+    const failed = createApiHandlers(makeDeps({ refreshContacts: async () => ({ ok: false, added: 0 }) }));
+    const res = mockRes();
+    await failed.handleRequest({ method: 'POST' }, res, { pathname: '/contacts/refresh', query: {} }, () => true);
+    assert.strictEqual(res.statusCode, 502);
+  });
+
   await test('GET /contacts/search finds by name (saved contacts)', async () => {
     // saved-only search — no client.getContacts() needed
     const h = createApiHandlers(makeDeps());

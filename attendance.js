@@ -830,7 +830,7 @@
     var count = function (o) { return e.people.filter(function (p) { return p.outcome === o; }).length; };
     var stats = [];
     if (e.kind === "group") {
-      stats.push(['ok', (count("Added") || e.added) + " added"], ["", count("Already in") + " already in"]);
+      stats.push(['ok', (count("Added") + count("Added by hand") || e.added) + " added"], ["", count("Already in") + " already in"]);
       if (count("Join link sent") || e.invited) stats.push(["warn", (count("Join link sent") || e.invited) + " join link"]);
       if (count("Failed") || e.failed) stats.push(["bad", (count("Failed") || e.failed) + " failed"]);
     } else if (e.kind === "message") {
@@ -841,13 +841,60 @@
     var when = new Date(e.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
     var meta = [when, e.group, e.who ? "by " + e.who : ""].filter(Boolean).join(" · ");
     var people = e.people.length ? '<ul class="act-people">' + e.people.map(function (p) {
-      return '<li class="' + (p.bad ? "bad" : "") + '"><span>' + esc(p.name || "Unknown") + "<small>" + esc(p.phone) + "</small></span><em>" + esc(p.outcome) + "</em></li>";
+      return '<li class="' + (p.bad ? "bad" : "") + '"><span>' + esc(p.name || "Unknown") + "<small>" + esc(p.phone) + "</small>" +
+        (p.reason ? '<small class="why">' + esc(p.reason) + "</small>" : "") + "</span><em>" + esc(p.outcome) + "</em></li>";
     }).join("") + "</ul>" : "";
+    var hand = e.people.filter(function (p) { return p.manual; });
+    var manual = hand.length ? '<div class="act-manual"><p><b>Please add ' + (hand.length === 1 ? "this person" : "these " + hand.length + " people") + " by hand.</b> Sandesha could not. In WhatsApp, open the group, tap Add participant and paste the number, one by one.</p><ul>" +
+      hand.map(function (p) { return "<li><span>" + esc(p.name || "Unknown") + "<small>+91 " + esc(p.phone) + '</small></span><button type="button" class="act-copy" data-act="copy" data-text="+91' + esc(p.phone) + '">Copy</button></li>'; }).join("") +
+      '</ul>' + (e.jobId ? '<button type="button" class="btn primary wide" data-act="hand-open" data-job="' + esc(e.jobId) + '">I added them</button>' : "") + "</div>" : "";
     var errs = e.errors.length ? '<p class="act-note">' + e.errors.map(esc).join("<br>") + "</p>" : "";
     var open = people || errs || e.detail;
     return '<article class="act-card' + (actProblem(e) ? " bad" : "") + '" data-id="' + esc(e.id) + '"><button type="button" class="act-top" data-act="act-toggle" aria-expanded="false"' + (open ? "" : " disabled") + "><b>" + esc(e.title) + '</b><p class="act-meta">' + esc(meta) + "</p>" +
       (stats.length ? '<div class="act-stats">' + stats.map(function (s) { return '<span class="act-stat ' + s[0] + '">' + esc(s[1]) + "</span>"; }).join("") + "</div>" : "") + "</button>" +
-      (open ? '<div class="act-more"><div>' + (e.detail ? '<p class="act-note" style="color:var(--mid)">' + esc(e.detail) + "</p>" : "") + errs + people + "</div></div>" : "") + "</article>";
+      (open ? '<div class="act-more"><div>' + (e.detail ? '<p class="act-note" style="color:var(--mid)">' + esc(e.detail) + "</p>" : "") + errs + manual + people + "</div></div>" : "") + "</article>";
+  }
+
+  /* After adding people to the group by hand, the team says who they added. */
+  function handSheet(jobId) {
+    var item = actData && actData.items.filter(function (x) { return x.jobId === jobId; })[0];
+    var left = item ? item.people.filter(function (p) { return p.manual; }) : [];
+    if (!left.length) { toast("Nobody is left to mark."); return; }
+    openSheet("Who did you add?",
+      '<form id="handForm" data-job="' + esc(jobId) + '"><p class="lead">Tick the people you added to the group yourself. The others stay on the list so you can still add them.</p>' +
+      left.map(function (p) { return '<label class="pick"><input type="checkbox" name="phone" value="' + esc(p.phone) + '"/><span>' + esc(p.name || "Unknown") + "<small>+91 " + esc(p.phone) + "</small></span></label>"; }).join("") +
+      '<p class="error" role="alert"></p>' +
+      '<div class="btn-row">' + (left.length > 1 ? '<button type="button" class="btn" data-act="hand-all">Select all</button>' : "") + '<button type="submit" class="btn primary">Mark as added</button></div></form>');
+  }
+  function submitHand(form) {
+    var phones = [].slice.call(form.querySelectorAll('input[name="phone"]:checked')).map(function (el) { return el.value; });
+    var error = form.querySelector(".error"), button = form.querySelector('button[type="submit"]');
+    if (!phones.length) { error.textContent = "Tick at least one person."; return; }
+    error.textContent = "";
+    button.disabled = true;
+    call("/attendance/group-manual", { jobId: form.dataset.job, phones: phones }).then(function (data) {
+      closeSheet();
+      toast(data.marked + (data.marked === 1 ? " person" : " people") + " marked as added");
+      loadActivity();
+    }).catch(function (err) { button.disabled = false; error.textContent = err.status ? err.message : "You need network for this."; });
+  }
+
+  /** Puts text on the clipboard; the button says "Copied" for a moment. */
+  function copyText(text, btn) {
+    var done = function () {
+      var was = btn.dataset.label || btn.textContent;
+      btn.dataset.label = was; btn.textContent = "Copied"; btn.classList.add("done");
+      clearTimeout(btn._t); btn._t = setTimeout(function () { btn.textContent = was; btn.classList.remove("done"); }, 1500);
+    };
+    var legacy = function () { // older browsers, or when the clipboard API is refused
+      var t = document.createElement("textarea"); t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); t.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(t);
+      if (ok) done(); else toast("Could not copy. Select the number and copy it.");
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, legacy);
+    else legacy();
   }
 
   function renderActivity() {
@@ -962,6 +1009,9 @@
     else if (d.act === "wa-activity") openActivity();
     else if (d.act === "act-close") history.back();
     else if (d.act === "act-filter") { actFilter = d.f; renderActivity(); }
+    else if (d.act === "copy") copyText(d.text, el);
+    else if (d.act === "hand-open") handSheet(d.job);
+    else if (d.act === "hand-all") { var hb = el.closest("form").querySelectorAll('input[name="phone"]:not(:disabled)'), allOn = [].every.call(hb, function (b) { return b.checked; }); [].forEach.call(hb, function (b) { b.checked = !allOn; }); el.textContent = allOn ? "Select all" : "Clear all"; }
     else if (d.act === "act-toggle") { var card = el.closest(".act-card"); var on = card.classList.toggle("is-open"); el.setAttribute("aria-expanded", String(on)); }
     else if (d.act === "remind") { closeSheet(); turnOnReminders(); }
     else if (d.act === "install") {
@@ -1020,6 +1070,7 @@
     if (form.id === "addForm") submitAdd(form);
     else if (form.id === "eventForm") submitEvent(form);
     else if (form.id === "groupForm") submitGroup(form);
+    else if (form.id === "handForm") submitHand(form);
     else if (form.id === "listForm") submitList(form);
     else if (form.id === "detailsForm") submitDetails(form);
     else if (form.id === "login") {

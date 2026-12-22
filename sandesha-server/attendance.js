@@ -118,7 +118,7 @@ function createAttendance({
         tag: before === 0 ? 'First time' : before >= REGULAR_AFTER ? 'Regular' : '',
         phone: team ? last10(v.phone) : mask(v.phone),
       };
-      if (team) Object.assign(out, { inGroup: v.inGroup, inviteSent: v.inviteSent });
+      if (team) Object.assign(out, { inGroup: v.inGroup, inviteSent: v.inviteSent, groupNote: v.groupNote || '' });
       return out;
     });
     return { ...summary(p), volunteers };
@@ -243,7 +243,7 @@ function createAttendance({
       try {
         if (result === 'added' || result === 'already') ev.updateVolunteer({ rowId, inGroup: true, groupNote: `Added to${group}` });
         else if (result === 'invited') ev.updateVolunteer({ rowId, inviteSent: true, groupNote: 'Not added: join link sent instead' });
-        else ev.updateVolunteer({ rowId, groupNote: `Not added: ${j.data.errors[digits] || 'could not be added'}` });
+        else ev.updateVolunteer({ rowId, groupNote: `Not added: ${plainReason(j.data.errors[digits])}` });
       } catch (e) { log(`[attendance] group result: ${e.message}`); }
     }
   }
@@ -357,7 +357,40 @@ function createAttendance({
   /* ── WhatsApp activity ─────────────────────────────────────────── */
 
   const WA_CATEGORIES = new Set(['members', 'send', 'schedule', 'group']);
-  const OUTCOME = { added: 'Added', already: 'Already in', invited: 'Join link sent', failed: 'Failed', sent: 'Sent' };
+  /** WhatsApp's own wording turned into one plain line a volunteer can act on. */
+  function plainReason(msg) {
+    const m = String(msg || '');
+    const noLink = /invite link failed/i.test(m);
+    if (/not on whatsapp|not registered/i.test(m)) return 'Not on WhatsApp';
+    if (/private invitation only/i.test(m)) return noLink ? 'Their privacy settings need a join link, and the link could not be sent' : 'Their privacy settings need a join link';
+    if (/rejected the add|rate limit/i.test(m)) return noLink ? 'WhatsApp refused the add, and the link could not be sent' : 'WhatsApp refused the add (it may be a limit)';
+    if (/did not answer|timed out/i.test(m)) return 'WhatsApp did not answer';
+    if (/getNumberId|Execution context|Session closed|Protocol error|Target closed|not connected/i.test(m)) return 'WhatsApp was reconnecting';
+    return m.slice(0, 140) || 'No reason was recorded';
+  }
+  /** Anyone who failed for a reason other than "not on WhatsApp" has to be added by hand. */
+  const needsHand = (msg) => !/not on whatsapp|not registered/i.test(String(msg || ''));
+  /** Who a team marked as added by hand, per job: { <digits>: { at, by } }. Kept apart from the job so a running job cannot overwrite it. */
+  const handKey = (jobId) => `att_hand_${jobId}`;
+  const handMarks = (jobId) => (jobId ? kvJson(handKey(jobId), {}) : {});
+  /** The group card's numbers and title, worked out again from what each person's outcome is now. */
+  function tally(item, marks) {
+    const n = (o) => item.people.filter((p) => p.outcome === o).length;
+    const hand = n('Added by hand');
+    item.added = n('Added') + hand;
+    item.invited = n('Join link sent');
+    item.failed = item.people.filter((p) => p.bad).length;
+    if (hand) {
+      const bits = [`Added ${item.added} of ${item.total} to group`];
+      if (n('Already in')) bits.push(`${n('Already in')} already in`);
+      if (item.invited) bits.push(`${item.invited} sent a join link`);
+      bits.push(`${hand} by hand`);
+      item.title = bits.join(' · ');
+      if (!item.failed) { item.warn = false; item.ok = true; }
+    }
+    return item;
+  }
+  const OUTCOME = { added: 'Added', already: 'Already in', invited: 'Join link sent', failed: 'Failed', sent: 'Sent', manual: 'Added by hand' };
 
   /** Recent WhatsApp work (group adds, messages, schedules) with who each person was and what happened to them. */
   function waActivity(role) {
@@ -368,26 +401,42 @@ function createAttendance({
     const nameOf = (phone) => (known.get(last10(phone)) || {}).name || '';
     const waiting = jobsOpen.all().map(parseJob).filter((j) => mine(j.actor)).map((j) => {
       const v = jobView(j);
-      return { id: j.id, at: new Date(j.created_at).toISOString(), kind: 'group', title: `Adding ${v.total} to ${j.data.groupName || 'a group'}`, detail: j.status === 'waiting' ? 'Waiting for WhatsApp. It carries on by itself.' : `${v.done} of ${v.total} done`,
+      const marks = handMarks(j.id);
+      return tally({ id: j.id, jobId: j.id, at: new Date(j.created_at).toISOString(), kind: 'group', title: `Adding ${v.total} to ${j.data.groupName || 'a group'}`, detail: j.status === 'waiting' ? 'Waiting for WhatsApp. It carries on by itself.' : `${v.done} of ${v.total} done`,
         ok: true, warn: j.status === 'waiting', who: j.actor.name || j.actor.role, group: j.data.groupName || '', status: j.status === 'waiting' ? 'waiting for WhatsApp' : 'in progress', total: v.total,
-        added: v.added, invited: v.invited, failed: v.failed, sent: 0, errors: Object.values(j.data.errors).slice(-3).map(String),
-        people: j.data.numbers.map((n) => ({ name: nameOf(n), phone: last10(n), outcome: OUTCOME[j.data.results[n]] || 'Waiting', bad: j.data.results[n] === 'failed' })) };
+        added: v.added, invited: v.invited, failed: v.failed, sent: 0, errors: Object.entries(j.data.errors).filter(([k]) => !/^\d+$/.test(k)).map(([, m]) => String(m)).slice(-3),
+        people: j.data.numbers.map((n) => {
+          const failed = j.data.results[n] === 'failed';
+          if (failed && marks[n]) return { name: nameOf(n), phone: last10(n), outcome: OUTCOME.manual, bad: false, reason: marks[n].by ? `Marked by ${marks[n].by}` : '', manual: false, detail: '' };
+          return { name: nameOf(n), phone: last10(n), outcome: OUTCOME[j.data.results[n]] || 'Waiting', bad: failed,
+            reason: failed ? plainReason(j.data.errors[n]) : '', manual: failed && needsHand(j.data.errors[n]), detail: failed ? String(j.data.errors[n] || '') : '' };
+        }) });
     });
     const items = waiting.concat(activity.loadActivity({ limit: 400 }).filter((e) => WA_CATEGORIES.has(e.category) && mine(e.actor)).slice(0, 120).map((e) => {
       const m = e.meta || {};
       let list = [];
+      let rest = (m.errors || []).map(String);
       if (e.category === 'members' && m.results) {
-        list = Object.entries(m.results).map(([num, outcome]) => ({ name: nameOf(num), phone: last10(num), outcome: OUTCOME[outcome] || String(outcome), bad: outcome === 'failed' }));
+        // "<number>: <what WhatsApp said>" belongs to that person, not to the card.
+        const why = {};
+        rest = rest.filter((x) => { const k = x.match(/^(\d{8,15}): ([\s\S]*)$/); if (k) { why[k[1]] = k[2]; return false; } return true; });
+        const marks = handMarks(m.jobId);
+        list = Object.entries(m.results).map(([num, outcome]) => {
+          if (outcome === 'failed' && marks[num]) return { name: nameOf(num), phone: last10(num), outcome: OUTCOME.manual, bad: false, reason: marks[num].by ? `Marked by ${marks[num].by}` : '', manual: false, detail: '' };
+          return { name: nameOf(num), phone: last10(num), outcome: OUTCOME[outcome] || String(outcome), bad: outcome === 'failed',
+            reason: outcome === 'failed' ? plainReason(why[num]) : '', manual: outcome === 'failed' && needsHand(why[num]), detail: outcome === 'failed' ? String(why[num] || '') : '' };
+        });
       } else if (Array.isArray(m.results)) {
         list = m.results.slice(0, 200).map((r) => ({ name: r.name || nameOf(r.number), phone: last10(r.number), outcome: r.ok ? 'Sent' : (r.error || 'Failed'), bad: !r.ok }));
       }
-      return {
-        id: e.id, at: e.at, kind: e.category === 'members' ? 'group' : e.category === 'send' ? 'message' : 'other',
+      const item = {
+        id: e.id, jobId: m.jobId || '', at: e.at, kind: e.category === 'members' ? 'group' : e.category === 'send' ? 'message' : 'other',
         title: e.title, detail: e.detail || '', ok: e.ok !== false && e.type !== 'err', warn: e.type === 'warn',
         who: e.actor ? e.actor.name || e.actor.role : '', group: m.group || '', status: m.status || '', total: m.total || 0,
         added: m.added || 0, invited: m.invited || 0, failed: m.failed || 0, sent: m.sent || 0,
-        errors: (m.errors || []).slice(-5).map(String), people: list,
+        errors: rest.slice(-5), people: list,
       };
+      return item.kind === 'group' && item.jobId && item.people.length ? tally(item) : item;
     }));
     return { items };
   }
@@ -575,6 +624,29 @@ function createAttendance({
       whatsApp(); // only while WhatsApp is connected; after that the job carries on by itself
       const job = addToGroup(who.actor, String(data.groupJid), picked);
       return { jobId: job.id, total: job.data.numbers.length };
+    }
+    if (method === 'POST' && path === 'group-manual') {
+      // The team added these people to the group by hand, after Sandesha could not.
+      const row = jobGet.get(String(data.jobId || ''));
+      if (!row) throw fail(404, 'Job not found.');
+      const j = parseJob(row);
+      if (who.actor.role !== 'admin' && j.actor.role !== who.actor.role) throw fail(403, 'That group add belongs to another team.');
+      const wanted = new Set((Array.isArray(data.phones) ? data.phones : []).map(last10));
+      const marks = handMarks(j.id);
+      const by = who.actor.displayName || who.actor.name || who.actor.username || '';
+      const group = j.data.groupName ? ` to ${j.data.groupName}` : '';
+      let marked = 0;
+      for (const digits of j.data.numbers) {
+        // Only people who failed in a way Sandesha cannot fix, and only once.
+        if (!wanted.has(last10(digits)) || j.data.results[digits] !== 'failed' || marks[digits] || !needsHand(j.data.errors[digits])) continue;
+        marks[digits] = { at: new Date(now()).toISOString(), by };
+        marked++;
+        for (const rowId of j.data.rows[digits] || []) {
+          try { ev.updateVolunteer({ rowId, inGroup: true, groupNote: `Added by hand${group}` }); } catch (e) { log(`[attendance] group manual: ${e.message}`); }
+        }
+      }
+      if (marked) { kvPut.run(handKey(j.id), JSON.stringify(marks)); log(`[attendance] group job ${j.id}: ${marked} marked added by hand by ${by}`); }
+      return { success: true, marked };
     }
     if (method === 'GET' && path === 'wa-activity') return { state: waState(), team: who.actor.role, ...waActivity(who.actor.role) };
     if (method === 'GET' && path === 'group-members') {

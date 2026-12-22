@@ -55,7 +55,7 @@ async function main() {
   program('Sathsang (sample, next week)', 7);
   program('Yoga Day (sample, last week)', -5);
   const listed = ev.needs().items.find((p) => p.title.startsWith('Guru'));
-  for (const [name, phone, area, ieCompletion] of [['Ravi Kumar', '9876543210', 'Vijayanagar', '2023-03'], ['Meena', '9123456780', 'MC Layout', '2024-11'], ['Latha', '9000000003', 'MC Layout', '2024-05'], ['Anil', '9000000009', 'Vijayanagar', '2024-06'], ['Kavya', '9000000010', 'Vijayanagar', '2024-07']]) {
+  for (const [name, phone, area, ieCompletion] of [['Ravi Kumar', '9876543210', 'Vijayanagar', '2023-03'], ['Meena', '9123456780', 'MC Layout', '2024-11'], ['Latha', '9000000003', 'MC Layout', '2024-05'], ['Anil', '9000000009', 'Vijayanagar', '2024-06'], ['Kavya', '9000000010', 'Vijayanagar', '2024-07'], ['Divya', '9000000017', 'Vijayanagar', '2024-08'], ['Mohan', '9000000027', 'MC Layout', '2024-09']]) {
     ev.addVolunteer({ username: 'sandbox' }, { eventId: listed.id, name, phone, area, ieCompletion });
   }
 
@@ -81,12 +81,13 @@ async function main() {
     list: async () => [{ jid: 'seva@g.us', name: 'Seva Volunteers (sample)' }, { jid: 'yoga@g.us', name: 'Yoga Volunteers (sample)' }],
     members: async () => ['9876543210'],
     groupName: async (jid) => (jid === 'seva@g.us' ? 'Seva Volunteers (sample)' : 'Yoga Volunteers (sample)'),
-    // The last digit decides: ...0 is not on WhatsApp, ...9 can only get a join link, anyone else is added.
+    // The last digit decides: ...0 is not on WhatsApp, ...9 can only get a join link, ...7 fails in a way that needs adding by hand, anyone else is added.
     addOne: async (jid, digits) => {
       await new Promise((r) => setTimeout(r, 400));
       if (wa !== 'connected') return { result: 'failed', error: 'Execution context was destroyed', threw: true, transient: true };
       if (digits.endsWith('0')) return { result: 'failed', error: 'not on WhatsApp' };
       if (digits.endsWith('9')) return { result: 'invited' };
+      if (digits.endsWith('7')) return { result: 'failed', error: 'The participant can be added by sending private invitation only (invite link failed: Cannot read properties of undefined)' };
       return { result: 'added' };
     },
   };

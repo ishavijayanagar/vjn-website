@@ -186,10 +186,11 @@ const { createAttendance } = require('../attendance');
     assert.deepStrictEqual(calls, ['919000000003', '919000000004']);
     // A WhatsApp call that never answers does not freeze the jobs: the job waits a minute, then goes on.
     let hang = true;
-    const slow = { groupName: async () => 'Seva Group', members: () => (hang ? new Promise(() => {}) : Promise.resolve([])), addOne: async () => ({ result: 'added' }) };
+    const slow = { groupName: async () => 'Seva Group', members: () => (hang ? new Promise(() => {}) : Promise.resolve([])), addOne: async (jid, d) => (d.endsWith('3') ? { result: 'failed', error: "The participant can be added by sending private invitation only (invite link failed: Cannot read properties of undefined (reading 'x'))" } : { result: 'added' }) };
+    const evts = [];
     const desk3 = createAttendance({
       db, ev, secret: 'test-secret', now, gap: async () => {}, callTimeoutMs: 30,
-      groups: () => slow, waState: () => 'connected', activity: { recordEvent: () => {}, loadActivity: () => [] },
+      groups: () => slow, waState: () => 'connected', activity: { recordEvent: (e) => { evts.push({ id: `e${evts.length}`, at: new Date(clock).toISOString(), ...e }); return e; }, loadActivity: () => evts },
       users: { verify: (t) => (roles[t] ? { id: t, username: t, displayName: t, role: roles[t] } : null) },
       readBody: async (req) => JSON.stringify(req.body || {}),
       jsonResponse: (res, status, body) => Object.assign(res, { status, body }),
@@ -206,6 +207,34 @@ const { createAttendance } = require('../attendance');
     clock += 61000;
     await desk3.runJobs(); await new Promise((r) => setTimeout(r, 60));
     assert.strictEqual((await call3('GET', 'group-job', { token: 'team', query: { job: hung.jobId } })).body.status, 'done');
+    // Each person who was not added says why, in plain words; the raw error is not repeated on the card.
+    const why = (await call3('POST', 'group-add', { token: 'team', body: { id: today.id, groupJid: 'g@g.us', rowIds: ids(['Latha', 'Suresh']) } })).body;
+    await desk3.runJobs(); await new Promise((r) => setTimeout(r, 80));
+    const card = (await call3('GET', 'wa-activity', { token: 'team' })).body.items.find((i) => i.kind === 'group' && i.people.some((p) => p.phone === '9000000003'));
+    const latha = card.people.find((p) => p.phone === '9000000003');
+    assert.strictEqual(latha.reason, 'Their privacy settings need a join link, and the link could not be sent');
+    assert.ok(/fetch|x/.test(latha.detail));
+    assert.strictEqual(latha.manual, true); // a failure Sandesha cannot fix: the person adds them by hand
+    assert.ok(!card.people.find((p) => p.phone === '9000000004').manual);
+    assert.strictEqual(card.people.find((p) => p.phone === '9000000004').reason, '');
+    assert.deepStrictEqual(card.errors, []);
+    assert.ok(why.jobId);
+
+    // The team adds Latha by hand and says so: she is marked, the card's numbers and the roster follow, and it cannot be done twice or by another team.
+    roles.other = 'nurturing';
+    assert.strictEqual((await call3('POST', 'group-manual', { token: 'other', body: { jobId: why.jobId, phones: ['9000000003'] } })).status, 403);
+    assert.strictEqual((await call3('POST', 'group-manual', { token: 'team', body: { jobId: why.jobId, phones: ['9000000004'] } })).body.marked, 0); // Suresh was added: nothing to mark
+    assert.strictEqual((await call3('POST', 'group-manual', { token: 'team', body: { jobId: why.jobId, phones: ['9000000003'] } })).body.marked, 1);
+    assert.strictEqual((await call3('POST', 'group-manual', { token: 'team', body: { jobId: why.jobId, phones: ['9000000003'] } })).body.marked, 0);
+    const done3 = (await call3('GET', 'wa-activity', { token: 'team' })).body.items.find((i) => i.jobId === why.jobId);
+    const lathaNow = done3.people.find((p) => p.phone === '9000000003');
+    assert.strictEqual(lathaNow.outcome, 'Added by hand');
+    assert.ok(!lathaNow.bad && !lathaNow.manual);
+    assert.strictEqual(done3.failed, 0);
+    assert.strictEqual(done3.added, 2);
+    assert.ok(/by hand/.test(done3.title));
+    const latha2 = (await call2('GET', 'program', { token: 'team', query: { id: today.id } })).body.volunteers.find((v) => v.name === 'Latha');
+    assert.ok(latha2.inGroup && /Added by hand/.test(latha2.groupNote));
     const after = (await call2('GET', 'program', { token: 'team', query: { id: today.id } })).body.volunteers;
     assert.ok(after.filter((v) => ['Meena', 'Latha', 'Suresh', 'Ravi'].includes(v.name)).every((v) => v.inGroup));
   }

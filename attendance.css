@@ -254,3 +254,22 @@ input::placeholder { color: #a89f95; }
 @keyframes wa-slide { from { translate: -100% 0; } to { translate: 250% 0; } }
 .fab { overflow: hidden; }
 .fab[data-wa="connecting"]::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 40%; background: rgba(255, 255, 255, 0.85); animation: wa-slide 1.3s cubic-bezier(0.77, 0, 0.175, 1) infinite; }
+
+.act-people .why { margin-top: 2px; color: var(--no); font-size: 0.78rem; line-height: 1.35; }
+
+/* Failed for a reason Sandesha cannot fix: the person adds them by hand. */
+.act-manual { margin: 0 14px 12px; padding: 12px; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary-tint); }
+.act-manual > p { margin: 0 0 8px; font-size: 0.85rem; line-height: 1.45; color: var(--ink); }
+.act-manual ul { margin: 0; padding: 0; list-style: none; }
+.act-manual li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 0.875rem; font-weight: 600; }
+.act-manual small { display: block; color: var(--mid); font-weight: 400; font-size: 0.78rem; }
+.act-copy { position: relative; flex: none; min-height: 36px; padding: 0 14px; border: 1.5px solid var(--primary); border-radius: 9999px; background: var(--white); color: var(--primary-hover); font-size: 0.8rem; font-weight: 700; }
+.act-copy::after { content: ""; position: absolute; inset: -6px -2px; }
+.act-copy.done { background: var(--yes); border-color: var(--yes); color: #fff; }
+
+/* The activity page sits above the roster, so its sheets and toasts must sit above it. */
+.scrim { z-index: 7; }
+.sheet { z-index: 8; }
+.toast { z-index: 9; }
+.act-manual .btn.wide { margin-top: 10px; }
+.act-people li:not(.bad) .why { color: var(--muted); }

@@ -61,6 +61,7 @@ function createApiHandlers(deps) {
     loadDelivered = () => [],
     loadContacts,
     saveContacts,
+    refreshContacts = async () => ({ ok: false, added: 0 }),
     loadSets,
     parseScheduleTime,
     validateScheduleTarget,
@@ -108,6 +109,7 @@ function createApiHandlers(deps) {
   }
   const chatList = (force) => (getChats ? getChats(force) : client.getChats());
   let waContactsCache = { at: 0, data: null, index: null, loading: null };
+  let contactsRefreshing = false;
   const WA_CONTACTS_CACHE_MS = 10 * 60 * 1000;
   const apiJobs = new Map();
 
@@ -1340,6 +1342,24 @@ function createApiHandlers(deps) {
     if (pathname === '/contacts' && req.method === 'GET') {
       if (!requireAuthFn(req, res)) return true;
       jsonResponse(res, 200, loadContacts());
+      return true;
+    }
+
+    // Pull the phone book from WhatsApp now (it also runs by itself about once a month).
+    if (pathname === '/contacts/refresh' && req.method === 'POST') {
+      if (!requireAuthFn(req, res, ['admin'])) return true;
+      if (contactsRefreshing) { jsonResponse(res, 409, { error: 'A refresh is already running.' }); return true; }
+      contactsRefreshing = true;
+      waContactsCache = { at: 0, data: null, index: null, loading: null }; // the search list is rebuilt too
+      try {
+        const r = await refreshContacts();
+        if (!r.ok) jsonResponse(res, 502, { error: 'Could not read contacts from WhatsApp. Is it connected?' });
+        else jsonResponse(res, 200, { ok: true, added: r.added });
+      } catch (err) {
+        jsonResponse(res, 500, { error: err.message });
+      } finally {
+        contactsRefreshing = false;
+      }
       return true;
     }
 

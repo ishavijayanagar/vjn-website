@@ -280,6 +280,49 @@ async function addParticipantsFixed(client, groupId, participantIds, options = {
 }
 
 /**
+ * The group's invite code. whatsapp-web.js 1.34.x calls window.require('WAWebMexFetchGroupInviteCodeJob')
+ * directly, but current WhatsApp Web only downloads that module the first time the "Invite via link"
+ * screen is opened, so require() returns undefined and the library throws
+ * "Cannot read properties of undefined (reading 'fetchMexGroupInviteCode')". Here the screen's bundle is
+ * loaded first (the same call WhatsApp's own loaders make), then the module is used.
+ * See wwebjs/whatsapp-web.js issue #201916 and PR #201950.
+ */
+async function fetchInviteCode(client, groupJid) {
+  const group = await client.getChatById(groupJid);
+  if (!group) throw new Error('Not a group, or invite links are unavailable');
+  if (!client.pupPage || typeof client.pupPage.evaluate !== 'function') {
+    if (typeof group.getInviteCode !== 'function') throw new Error('Not a group, or invite links are unavailable');
+    return group.getInviteCode();
+  }
+  const res = await client.pupPage.evaluate(async (chatId) => {
+    const MODULE = 'WAWebMexFetchGroupInviteCodeJob';
+    const find = () => { try { return window.require(MODULE); } catch (e) { return undefined; } };
+    if (!find()) {
+      const loaders = [
+        () => window.require('JSResourceForInteraction')('WAWebGroupInviteLinkDrawer.react').load(),
+        () => window.require('WAWebGroupInviteLinkDrawerLoadable').requireBundle(),
+      ];
+      for (const load of loaders) {
+        try { await load(); } catch (e) { /* try the next way */ }
+        if (find()) break;
+      }
+    }
+    const mod = find();
+    if (!mod || typeof mod.fetchMexGroupInviteCode !== 'function') return { missing: true };
+    try {
+      const r = await mod.fetchMexGroupInviteCode(chatId);
+      return { code: r && r.code ? r.code : r };
+    } catch (err) {
+      if (err && err.name === 'ServerStatusCodeError') return { code: undefined };
+      return { error: (err && err.message) || String(err) };
+    }
+  }, groupJid);
+  if (res && res.missing) throw new Error('WhatsApp Web has not loaded its invite-link code yet');
+  if (res && res.error) throw new Error(res.error);
+  return res && res.code;
+}
+
+/**
  * DM a shareable group invite link to someone a direct add couldn't reach.
  * Unlike an add RPC this is not rate-limited and carries no account risk —
  * the person taps the link and joins themselves.
@@ -288,15 +331,12 @@ async function addParticipantsFixed(client, groupId, participantIds, options = {
  */
 async function sendGroupInviteLink(client, groupJid, toDigits, options = {}) {
   const group = await client.getChatById(groupJid);
-  if (!group || typeof group.getInviteCode !== 'function') {
-    throw new Error('Not a group, or invite links are unavailable');
-  }
-  const code = await group.getInviteCode();
+  const code = await fetchInviteCode(client, groupJid);
   if (!code) throw new Error('Could not fetch the group invite link');
   const link = `https://chat.whatsapp.com/${code}`;
   const digits = String(toDigits || '').replace(/\D/g, '');
   if (digits.length < 10) throw new Error('Invalid number for invite link');
-  const name = options.groupName || group.name || 'the group';
+  const name = options.groupName || (group && group.name) || 'the group';
   const text =
     `> Namaskaram 🙏,\n` +
     `You've been invited to join *${name}*.\n` +
@@ -307,16 +347,13 @@ async function sendGroupInviteLink(client, groupJid, toDigits, options = {}) {
 
 /** Just fetch the link, for a "copy invite link" button. */
 async function getGroupInviteLink(client, groupJid) {
-  const group = await client.getChatById(groupJid);
-  if (!group || typeof group.getInviteCode !== 'function') {
-    throw new Error('Not a group, or invite links are unavailable');
-  }
-  const code = await group.getInviteCode();
+  const code = await fetchInviteCode(client, groupJid);
   if (!code) throw new Error('Could not fetch the group invite link');
   return `https://chat.whatsapp.com/${code}`;
 }
 
 module.exports = {
+  fetchInviteCode,
   addParticipantsFixed,
   sendGroupInviteLink,
   getGroupInviteLink,
