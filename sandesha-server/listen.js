@@ -802,6 +802,7 @@ function wireClientEvents(c) {
           if (r.ok) stateStore.setJson('contacts_imported', { at: new Date().toISOString() }); // restarts the monthly clock
           return r;
         },
+        volInterests: () => vjnVolInterests,
         promoJobsDb: vjnDb,
         savePromoLocal: async (token, fields) => {
           const who = vjnUsers.verify(token);

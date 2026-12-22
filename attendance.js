@@ -983,7 +983,8 @@
     closeSheet();
     closeActivity();
     $("modal").close();
-    renderLogin("", true);
+    // Back to the team choice, not to a second sign-in page.
+    location.replace("admin.html");
   }
 
   /* ── Events ── */
@@ -1143,9 +1144,9 @@
   function installSheet() {
     var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
     var how = installEvent ? '<div class="btn-row"><button type="button" class="btn primary" data-act="install">Install the app</button><button type="button" class="btn" data-act="nudge-later" data-key="att_nudge_install" data-days="2">Not now</button></div>'
-      : '<p class="meta">' + (ios ? "Tap the Share button in Safari, then <b>Add to Home Screen</b>." : "Open the browser menu (⋮), then choose <b>Install app</b> or <b>Add to Home screen</b>.") +
+      : '<p class="meta">' + (ios ? "Tap Share, then <b>Add to Home Screen</b>." : "Tap the menu (⋮), then <b>Install app</b>.") +
         '</p><div class="btn-row"><button type="button" class="btn primary" data-act="nudge-later" data-key="att_nudge_install" data-days="2">Got it</button></div>';
-    openSheet("Install this app", '<p class="lead">Open attendance in one tap from your home screen. It also keeps working with a weak signal' + (ios ? ", and iPhone only shows reminders once it is installed" : "") + "." + "</p>" + how);
+    openSheet("Install this app", '<p class="lead">Open attendance in one tap from your home screen.' + (ios ? " iPhone needs it installed for reminders." : "") + "</p>" + how);
   }
 
   function reminderSheet() {

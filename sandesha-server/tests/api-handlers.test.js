@@ -382,6 +382,19 @@ async function run() {
     assert.strictEqual(res.statusCode, 502);
   });
 
+  await test('/vol-interests/ai reports and flips the photo-reading switch', async () => {
+    let on = false;
+    const vi = { config: () => ({ aiConfigured: true, aiEnabled: on }), setAi: (v) => { on = v; return { success: true, aiConfigured: true, aiEnabled: on }; } };
+    const h = createApiHandlers(makeDeps({ volInterests: () => vi }));
+    const get = mockRes();
+    await h.handleRequest({ method: 'GET' }, get, { pathname: '/vol-interests/ai', query: {} }, () => true);
+    assert.strictEqual(JSON.parse(get.body).aiEnabled, false);
+    const post = mockRes();
+    await h.handleRequest({ method: 'POST', headers: {}, on(evt, fn) { if (evt === 'data') fn('{"enabled":true}'); if (evt === 'end') fn(); } }, post, { pathname: '/vol-interests/ai', query: {} }, () => true);
+    assert.strictEqual(JSON.parse(post.body).aiEnabled, true);
+    assert.strictEqual(on, true);
+  });
+
   await test('GET /contacts/search finds by name (saved contacts)', async () => {
     // saved-only search — no client.getContacts() needed
     const h = createApiHandlers(makeDeps());

@@ -1,4 +1,4 @@
-import { escapeHtml } from '../api.js';
+import { escapeHtml, api } from '../api.js';
 import { getState, refreshCore, refreshAiStatus } from '../store.js';
 import { doLogout } from '../auth.js';
 import { openAi } from './ai.js';
@@ -93,6 +93,13 @@ export function renderSettings() {
       <p class="hint" id="qh-note" style="margin:8px 0 0"></p>
     </div>` : ''}
 
+    ${isAdminRole() ? `
+    <div class="settings-footer-card" id="ai-card">
+      <h3>AI photo reading</h3>
+      <p class="hint" style="margin:0 0 12px" id="ai-note">Loading…</p>
+      <div class="btn-row"><button type="button" class="btn" id="ai-toggle" disabled>…</button></div>
+    </div>` : ''}
+
     <div id="settings-api-host"></div>
 
     ${canPromptInstall() ? `
@@ -117,6 +124,7 @@ export function renderSettings() {
   container.querySelector('.wa-status-card')?.addEventListener('click', () => openStatus());
   wireNotifications(container);
   wireQuietHours(container);
+  wirePhotoAi(container);
   container.querySelector('#settings-install')?.addEventListener('click', async () => {
     await promptInstall();
   });
@@ -133,6 +141,28 @@ export function renderSettings() {
       },
     });
   }
+}
+
+async function wirePhotoAi(container) {
+  const card = container.querySelector('#ai-card');
+  if (!card) return;
+  const note = card.querySelector('#ai-note');
+  const btn = card.querySelector('#ai-toggle');
+  let on = false;
+  function paint(c) {
+    on = !!c.aiEnabled;
+    btn.disabled = !c.aiConfigured;
+    btn.textContent = on ? 'Switch off' : 'Switch on';
+    note.textContent = !c.aiConfigured
+      ? 'Not set up yet. Add the OpenRouter key and model to the server .env, then restart.'
+      : on ? 'On. Volunteers\u2019 desks can read a list from a photo.' : 'Off. Pasted and uploaded lists still work.';
+  }
+  try { paint(await api('/vol-interests/ai')); } catch { note.textContent = 'Could not load this setting.'; return; }
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { paint(await api('/vol-interests/ai', { method: 'POST', body: JSON.stringify({ enabled: !on }) })); toast(on ? 'Photo reading is on' : 'Photo reading is off', 'ok'); }
+    catch (err) { toast(err.message || 'Could not save', 'err'); btn.disabled = false; }
+  });
 }
 
 async function wireQuietHours(container) {

@@ -62,6 +62,7 @@ function createApiHandlers(deps) {
     loadContacts,
     saveContacts,
     refreshContacts = async () => ({ ok: false, added: 0 }),
+    volInterests = () => null,
     loadSets,
     parseScheduleTime,
     validateScheduleTarget,
@@ -1342,6 +1343,18 @@ function createApiHandlers(deps) {
     if (pathname === '/contacts' && req.method === 'GET') {
       if (!requireAuthFn(req, res)) return true;
       jsonResponse(res, 200, loadContacts());
+      return true;
+    }
+
+    // AI photo reading for the volunteer lists: whether it is set up, and the admin's on/off switch.
+    if (pathname === '/vol-interests/ai' && ['GET', 'POST'].includes(req.method)) {
+      if (!requireAuthFn(req, res, ['admin'])) return true;
+      const vi = volInterests();
+      if (!vi) { jsonResponse(res, 503, { error: 'Volunteer lists are not available.' }); return true; }
+      if (req.method === 'GET') { jsonResponse(res, 200, vi.config()); return true; }
+      let body;
+      try { body = JSON.parse((await readBody(req)) || '{}'); } catch { jsonResponse(res, 400, { error: 'Invalid request.' }); return true; }
+      jsonResponse(res, 200, vi.setAi(!!body.enabled));
       return true;
     }
 
