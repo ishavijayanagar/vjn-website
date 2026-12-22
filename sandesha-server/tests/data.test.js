@@ -147,6 +147,19 @@ async function run() {
     assert.strictEqual(t.ev.checkIn({ programId: '', phone: '' }).matched, false);
   });
 
+  await test('check-ins: Daily Sadhana, Isha Life and Others get a desk event for the day', () => {
+    const t = setup();
+    assert.strictEqual(t.ev.checkIn({ programId: 'general:daily-sadhana', name: 'A', phone: '9111111111', area: 'BTM', ieCompletion: 'May-2024' }).added, true);
+    t.ev.checkIn({ programId: 'general:daily-sadhana', name: 'B', phone: '9222222222', area: 'BTM', ieCompletion: 'May-2024' });
+    t.ev.checkIn({ programId: 'general:others', otherName: '  Surya  Kriya ', name: 'C', phone: '9333333333', area: 'BTM', ieCompletion: 'May-2024' });
+    t.ev.checkIn({ programId: 'general:others', otherName: 'surya kriya', name: 'D', phone: '9444444444', area: 'BTM', ieCompletion: 'May-2024' });
+    const ev = t.ev.customEvents();
+    assert.strictEqual(ev.length, 2);
+    assert.strictEqual(ev.find((e) => e.title === 'Daily Sadhana').volunteers.length, 2);
+    assert.strictEqual(ev.find((e) => e.title === 'Surya Kriya').volunteers.length, 2);
+    assert.strictEqual(t.ev.checkIn({ programId: 'general:others', otherName: '', name: 'E', phone: '9555555555' }).error, 'Enter the purpose.');
+  });
+
   await test('volunteers: add, duplicates, attendance, counts on the program', () => {
     const t = setup();
     t.listings.save('programs', '', { title: 'IE', volunteering_available: 'yes', volunteers_needed: '2', status: 'Open', startdate: '2026-11-10' });

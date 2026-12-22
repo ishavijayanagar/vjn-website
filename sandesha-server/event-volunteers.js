@@ -326,9 +326,26 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
    * Someone checked in on the public page. If they are on that event's list, mark the check-in
    * on their row; if not, they are added as a walk-in. Never throws into the caller.
    */
+  /** Daily Sadhana, Isha Life and Others are not listed events: each gets a desk event for today
+   *  the first time someone checks in (Others is named by what the volunteer typed). */
+  const GENERAL = { 'daily-sadhana': 'Daily Sadhana', 'isha-life': 'Isha Life' };
+  function generalEvent(data) {
+    const key = String(data.programId).slice('general:'.length);
+    const other = key === 'others';
+    const title = other ? String(data.otherName || '').replace(/\s+/g, ' ').trim().slice(0, 120) : GENERAL[key];
+    if (!title) throw new Error(other ? 'Enter the purpose.' : 'Program not found.');
+    const today = stamp().slice(0, 10);
+    for (const raw of q.all.all()) {
+      const r = parse(raw);
+      if (r.kind === 'need' && r.custom === 'yes' && r.startdate === today && String(r.event_title || '').toLowerCase() === title.toLowerCase()) return r.event_id;
+    }
+    return createEvent(null, { title, date: today }).id;
+  }
+
   function checkIn(data) {
     try {
-      const eventId = String((data && data.programId) || '').trim();
+      let eventId = String((data && data.programId) || '').trim();
+      if (eventId.startsWith('general:')) eventId = generalEvent(data);
       const phone = digits(data && data.phone);
       if (!eventId || !phone) return { matched: false };
       const t = stamp();

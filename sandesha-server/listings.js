@@ -255,13 +255,17 @@ function createListings({ db, evCounts = () => ({}), onChange = () => {}, now = 
     return { items };
   }
 
-  /** Programs whose dates cover today (IST), open or already auto-closed at their start. */
+  /** Programs whose dates cover today (IST), open or already auto-closed at their start,
+   *  and for one more day after they end so late check-ins are still possible. */
   function running() {
     const today = kolkataParts(now()).ymd;
     const items = list('programs', { includeHidden: true }).items.filter((it) => {
-      const start = clean(it.startdate);
-      const end = clean(it.enddate) || start;
-      return !!start && start <= today && today <= end;
+      const start = clean(it.startdate).slice(0, 10);
+      const end = (clean(it.enddate) || start).slice(0, 10);
+      if (!start || start > today) return false;
+      const last = new Date(end + 'T00:00:00Z');
+      last.setUTCDate(last.getUTCDate() + 1);
+      return today <= last.toISOString().slice(0, 10);
     });
     return { items };
   }
