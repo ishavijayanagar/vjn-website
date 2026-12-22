@@ -293,7 +293,14 @@ function createAttendance({
             wa = groups();
             if (!wa) { paused = true; break; }
             const out = await wa.addOne(j.group_jid, digits);
-            if (out.result === 'failed' && out.threw && !groups()) { paused = true; break; } // WhatsApp dropped: try this person again later
+            if (out.result === 'failed' && (out.transient || (out.threw && !groups()))) {
+              // WhatsApp dropped or is reloading: not the person's fault. Wait a minute and try this person again.
+              j.status = 'waiting';
+              j.retry_at = now() + 60 * 1000;
+              saveJob(j);
+              paused = true;
+              break;
+            }
             j.data.results[digits] = out.result;
             if (out.error) j.data.errors[digits] = out.error;
             applyResult(j, digits, out.result);
@@ -327,7 +334,7 @@ function createAttendance({
 
   function addToGroup(actor, groupJid, picked) {
     const j = { id: String(now()) + Math.random().toString(36).slice(2, 6), group_jid: groupJid, status: 'queued', created_at: now(), retry_at: 0,
-      actor: { role: actor.role, name: actor.name || actor.username || '' }, data: { numbers: [], rows: {}, results: {}, errors: {}, checked: false, groupName: '' } };
+      actor: { role: actor.role, name: actor.displayName || actor.name || actor.username || '' }, data: { numbers: [], rows: {}, results: {}, errors: {}, checked: false, groupName: '' } };
     for (const v of picked) {
       const digits = `91${last10(v.phone)}`;
       if (!j.data.numbers.includes(digits)) j.data.numbers.push(digits);
@@ -344,18 +351,20 @@ function createAttendance({
   const OUTCOME = { added: 'Added', already: 'Already in', invited: 'Join link sent', failed: 'Failed', sent: 'Sent' };
 
   /** Recent WhatsApp work (group adds, messages, schedules) with who each person was and what happened to them. */
-  function waActivity() {
+  function waActivity(role) {
     if (!activity) return { items: [] };
+    // A team sees its own work; the admin sees everyone's.
+    const mine = (actor) => role === 'admin' || (actor && actor.role === role);
     const known = people();
     const nameOf = (phone) => (known.get(last10(phone)) || {}).name || '';
-    const waiting = jobsOpen.all().map(parseJob).map((j) => {
+    const waiting = jobsOpen.all().map(parseJob).filter((j) => mine(j.actor)).map((j) => {
       const v = jobView(j);
       return { id: j.id, at: new Date(j.created_at).toISOString(), kind: 'group', title: `Adding ${v.total} to ${j.data.groupName || 'a group'}`, detail: j.status === 'waiting' ? 'Waiting for WhatsApp. It carries on by itself.' : `${v.done} of ${v.total} done`,
         ok: true, warn: j.status === 'waiting', who: j.actor.name || j.actor.role, group: j.data.groupName || '', status: j.status === 'waiting' ? 'waiting for WhatsApp' : 'in progress', total: v.total,
         added: v.added, invited: v.invited, failed: v.failed, sent: 0, errors: Object.values(j.data.errors).slice(-3).map(String),
         people: j.data.numbers.map((n) => ({ name: nameOf(n), phone: last10(n), outcome: OUTCOME[j.data.results[n]] || 'Waiting', bad: j.data.results[n] === 'failed' })) };
     });
-    const items = waiting.concat(activity.loadActivity({ limit: 400 }).filter((e) => WA_CATEGORIES.has(e.category)).slice(0, 120).map((e) => {
+    const items = waiting.concat(activity.loadActivity({ limit: 400 }).filter((e) => WA_CATEGORIES.has(e.category) && mine(e.actor)).slice(0, 120).map((e) => {
       const m = e.meta || {};
       let list = [];
       if (e.category === 'members' && m.results) {
@@ -558,7 +567,7 @@ function createAttendance({
       const job = addToGroup(who.actor, String(data.groupJid), picked);
       return { jobId: job.id, total: job.data.numbers.length };
     }
-    if (method === 'GET' && path === 'wa-activity') return { state: waState(), ...waActivity() };
+    if (method === 'GET' && path === 'wa-activity') return { state: waState(), team: who.actor.role, ...waActivity(who.actor.role) };
     if (method === 'GET' && path === 'group-members') {
       return { phones: await whatsApp().members(String(query.jid || '')) };
     }

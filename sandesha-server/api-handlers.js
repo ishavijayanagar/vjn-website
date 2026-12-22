@@ -1725,9 +1725,11 @@ function createApiHandlers(deps) {
     job: (id) => apiJobs.get(id),
     /** One person into a group: the same steps as the add job, for the attendance desk's own queue. */
     async addOne(groupJid, digits) {
+      // WhatsApp restarting or reloading (not a problem with the person): the caller waits and tries again.
+      const TRANSIENT = /getNumberId|Execution context|Session closed|Protocol error|Target closed|detached|not connected|Evaluation failed|Cannot read properties of null/i;
       try {
         const { entries, failed } = await resolveParticipantWids([digits]);
-        if (failed.length) return { result: 'failed', error: failed[0].error };
+        if (failed.length) return TRANSIENT.test(failed[0].error) ? { result: 'failed', error: failed[0].error, transient: true } : { result: 'failed', error: failed[0].error };
         const entry = entries[0];
         const result = await addParticipantsFixed(client, groupJid, [entry.wid], { sleep: 0, autoSendInviteV4: true });
         if (typeof result === 'string') return { result: 'failed', error: result };
@@ -1747,7 +1749,7 @@ function createApiHandlers(deps) {
         if (detail) return { result: 'failed', error: detail.message || `code ${detail.code}`, bare: detail.code === 400 && !detail.rpcName };
         return { result: 'failed', error: 'no answer from WhatsApp' };
       } catch (err) {
-        return { result: 'failed', error: err.message, threw: true };
+        return { result: 'failed', error: err.message, threw: true, transient: TRANSIENT.test(err.message) };
       }
     },
     groupName: async (groupJid) => { const chat = await client.getChatById(groupJid); return (chat && chat.name) || ''; },

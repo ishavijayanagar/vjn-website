@@ -225,18 +225,21 @@
 
   var waTimer;
   var waNow = "connecting";
+  function waLabel(state) { return state === "online" ? "Online" : state === "connecting" ? "Connecting…" : "Offline"; }
   function showWa(state) {
     waNow = state;
     $("me").dataset.state = state; // the dot on the profile button
     var fab = document.querySelector(".fab");
     if (fab) {
-      if (state === "connected") { fab.removeAttribute("aria-disabled"); fab.removeAttribute("title"); }
+      if (state === "online") { fab.removeAttribute("aria-disabled"); fab.removeAttribute("title"); }
       else { fab.setAttribute("aria-disabled", "true"); fab.title = "WhatsApp is not connected"; }
     }
     if ($("wa")) { // the line inside the profile page, while it is open
       $("wa").dataset.state = state;
-      $("waText").textContent = state.charAt(0).toUpperCase() + state.slice(1);
+      $("waText").textContent = waLabel(state);
     }
+    var line = document.querySelector(".act-status");
+    if (line) { line.dataset.state = state; line.lastChild.textContent = "WhatsApp is " + waLabel(state).toLowerCase(); }
   }
   function checkWa() {
     clearTimeout(waTimer);
@@ -246,7 +249,7 @@
       .then(function (state) {
         showWa(state);
         clearTimeout(waTimer);
-        waTimer = setTimeout(checkWa, state === "connecting" ? 4000 : 20000);
+        waTimer = setTimeout(checkWa, state === "online" ? 20000 : 4000); // checks quickly until it is back
       });
   }
   document.addEventListener("visibilitychange", checkWa);
@@ -406,7 +409,7 @@
     // Under the last row, where the person's thumb just was, so there is nothing to scroll back for.
     var done = current.volunteers.filter(function (v) { return v.inGroup; }).length;
     var fab = TEAM && total && marked === total && done < total;
-    $("after").innerHTML = fab ? '<button type="button" class="fab" data-act="group' + (waNow === "connected" ? '"' : '" aria-disabled="true" title="WhatsApp is not connected"') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-6 1.2-6 3.5V19h8v-2.5c0-1 .4-1.9 1-2.6A9 9 0 0 0 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg>Add to WhatsApp group</button>'
+    $("after").innerHTML = fab ? '<button type="button" class="fab" data-act="group' + (waNow === "online" ? '"' : '" aria-disabled="true" title="WhatsApp is not connected"') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-6 1.2-6 3.5V19h8v-2.5c0-1 .4-1.9 1-2.6A9 9 0 0 0 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg>Add to WhatsApp group</button>'
       : TEAM && total && done === total ? '<p class="grp-done">✓ All ' + total + " are in the WhatsApp group</p>" : "";
   }
 
@@ -459,7 +462,7 @@
   function fillModal() {
     var on = remindersOn();
     var today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    var state = waNow.charAt(0).toUpperCase() + waNow.slice(1);
+    var state = waLabel(waNow);
     $("modal").innerHTML =
       '<div class="prof-head"><i class="avatar big" aria-hidden="true">' + esc(myName().charAt(0).toUpperCase()) + '</i><div><h2 id="modalTitle">' + esc(myName()) + "</h2><p>" + esc(today) + "</p></div>" +
       '<button type="button" class="icon-btn" data-act="close-modal" aria-label="Close">✕</button></div>' +
@@ -846,7 +849,7 @@
 
   function renderActivity() {
     var d = actData;
-    var state = d ? d.state : waNow;
+    var state = waNow;
     var list = d ? d.items.filter(function (e) { return actFilter === "all" || (actFilter === "bad" ? actProblem(e) : e.kind === actFilter); }) : [];
     $("actBody").innerHTML = '<p class="act-status" data-state="' + esc(state) + '"><i aria-hidden="true"></i>WhatsApp is ' + esc(state) + "</p>" +
       '<div class="act-filters" role="group" aria-label="Filter">' + ACT_FILTERS.map(function (f) { return '<button type="button" data-act="act-filter" data-f="' + f[0] + '" aria-pressed="' + (actFilter === f[0]) + '">' + f[1] + "</button>"; }).join("") + "</div>" +
@@ -949,7 +952,7 @@
       current.volunteers.filter(function (v) { return !v.attended; }).forEach(function (v) { mark(v.rowId, "yes"); });
       renderRows();
     } else if (d.act === "group") {
-      if (waNow !== "connected") toast("WhatsApp is not connected. Try again once it is back.");
+      if (waNow !== "online") toast("WhatsApp is not connected. Try again once it is back.");
       else groupSheet();
     }
     else if (d.act === "new-event") eventSheet();

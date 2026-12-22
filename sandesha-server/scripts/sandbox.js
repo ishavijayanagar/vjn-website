@@ -25,6 +25,7 @@ const { createVjnRoutes } = require('../vjn-routes');
 const { createVjnUsers } = require('../vjn-users');
 const { createAttendance } = require('../attendance');
 const push = require('../push');
+const activity = require('../activity');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PORT = Number(process.env.PORT) || 8790;
@@ -54,9 +55,41 @@ async function main() {
   program('Sathsang (sample, next week)', 7);
   program('Yoga Day (sample, last week)', -5);
   const listed = ev.needs().items.find((p) => p.title.startsWith('Guru'));
-  for (const [name, phone, area, ieCompletion] of [['Ravi Kumar', '9876543210', 'Vijayanagar', '2023-03'], ['Meena', '9123456780', 'MC Layout', '2024-11']]) {
+  for (const [name, phone, area, ieCompletion] of [['Ravi Kumar', '9876543210', 'Vijayanagar', '2023-03'], ['Meena', '9123456780', 'MC Layout', '2024-11'], ['Latha', '9000000003', 'MC Layout', '2024-05'], ['Anil', '9000000009', 'Vijayanagar', '2024-06'], ['Kavya', '9000000010', 'Vijayanagar', '2024-07']]) {
     ev.addVolunteer({ username: 'sandbox' }, { eventId: listed.id, name, phone, area, ieCompletion });
   }
+
+  // Sample WhatsApp activity (two teams, so the page's team filter can be seen) and a pretend WhatsApp for group adds.
+  activity.useDb(db);
+  const hoursAgo = (h) => Date.now() - h * 3600e3;
+  const seed = (h, category, type, title, role, name, meta) => {
+    const at = hoursAgo(h);
+    const row = { at: new Date(at).toISOString(), type, category, title, detail: '', target: '', count: null, ok: type !== 'err', via: 'api', corrId: '', id: `s${at}${role}`, actor: { role, name }, meta };
+    db.prepare('INSERT INTO activity_log (id, at, category, type, corr_id, data) VALUES (?, ?, ?, ?, ?, ?)').run(row.id, at, category, type, '', JSON.stringify(row));
+  };
+  const res = (list) => Object.fromEntries(list);
+  seed(2, 'members', 'warn', 'Added 3 of 5 to group · 1 already in · 1 sent a join link', 'attendance', 'Test attendance',
+    { group: 'Seva Volunteers (sample)', status: 'done', total: 5, added: 3, invited: 1, failed: 1, already: 1, errors: ['919000000010: not on WhatsApp'],
+      results: res([['919876543210', 'already'], ['919123456780', 'added'], ['919000000003', 'added'], ['919000000009', 'invited'], ['919000000010', 'failed']]) });
+  seed(5, 'members', 'err', 'Added 0 of 4 to group', 'attendance', 'Test attendance',
+    { group: 'Yoga Volunteers (sample)', status: 'done', total: 4, added: 0, invited: 0, failed: 4, errors: ["919876543210: Cannot read properties of null (reading 'getNumberId')", '919123456780: Execution context was destroyed'],
+      results: res([['919876543210', 'failed'], ['919123456780', 'failed'], ['919000000003', 'failed'], ['919000000004', 'failed']]) });
+  seed(26, 'send', 'ok', 'Messaged 12 of 12 people', 'nurturing', 'Test nurturing', { status: 'done', total: 12, sent: 12, failed: 0, results: [] });
+  seed(30, 'schedule', 'err', 'Scheduled send to testing_grp failed', 'nurturing', 'Test nurturing', {});
+
+  const fakeWa = {
+    list: async () => [{ jid: 'seva@g.us', name: 'Seva Volunteers (sample)' }, { jid: 'yoga@g.us', name: 'Yoga Volunteers (sample)' }],
+    members: async () => ['9876543210'],
+    groupName: async (jid) => (jid === 'seva@g.us' ? 'Seva Volunteers (sample)' : 'Yoga Volunteers (sample)'),
+    // The last digit decides: ...0 is not on WhatsApp, ...9 can only get a join link, anyone else is added.
+    addOne: async (jid, digits) => {
+      await new Promise((r) => setTimeout(r, 400));
+      if (wa !== 'connected') return { result: 'failed', error: 'Execution context was destroyed', threw: true, transient: true };
+      if (digits.endsWith('0')) return { result: 'failed', error: 'not on WhatsApp' };
+      if (digits.endsWith('9')) return { result: 'invited' };
+      return { result: 'added' };
+    },
+  };
 
   const jsonResponse = (res, status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -72,7 +105,7 @@ async function main() {
   const api = createVjnApi({ listings, content: createContent({ db }), inquiries: createInquiries({ db }), ev });
   const routes = createVjnRoutes({ users, api, secret: 'sandbox-only', readBody, jsonResponse });
   let wa = 'connected'; // change it at /sandbox/wa?state=connecting (or disconnected)
-  const desk = createAttendance({ db, ev, users, secret: 'sandbox-only', readBody, jsonResponse, qr: QRCode, push, log: console.log, waState: () => wa,
+  const desk = createAttendance({ db, ev, users, secret: 'sandbox-only', readBody, jsonResponse, qr: QRCode, push, log: console.log, waState: () => wa, activity, groups: () => (wa === 'connected' ? fakeWa : null), gap: () => new Promise((r) => setTimeout(r, 1500)),
     // No AI here: any photo "reads" as these two sample people.
     readPhoto: async () => ({ rows: [{ name: 'Sample Lakshmi', whatsapp: '9000000001', area: 'Sample area', ie_completion: 'May 2024' }, { name: 'Sample Arun', whatsapp: '9000000002', area: '', ie_completion: '' }] }),
   });

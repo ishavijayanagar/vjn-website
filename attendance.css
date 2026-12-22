@@ -212,10 +212,13 @@ input::placeholder { color: #a89f95; }
 .act.open { translate: 0 0; visibility: visible; transition: translate 300ms var(--ease-out); }
 .act-head { flex: none; display: flex; align-items: center; gap: 12px; padding: calc(12px + env(safe-area-inset-top)) 16px 10px; }
 .act-head h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 1.4rem; }
-.act-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px calc(24px + env(safe-area-inset-bottom)); display: grid; gap: 10px; align-content: start; }
+.act-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.act-body > * { flex: none; }
 .act-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--mid); font-size: 0.875rem; }
 .act-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.act-status[data-state="connected"] i { background: var(--yes); }
+.act-status[data-state="online"] i { background: var(--yes); }
+.act-status[data-state="offline"] i { background: var(--no); }
+.act-status[data-state="connecting"] i { background: #c8952f; animation: pulse 1.4s ease-in-out infinite; }
 .act-filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .act-filters button { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: 99px; background: var(--white); color: var(--mid); font: 600 0.8rem/1 var(--font-sans); }
 .act-filters button[aria-pressed="true"] { background: var(--earth); border-color: var(--earth); color: #fff; }

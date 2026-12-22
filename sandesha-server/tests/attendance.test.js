@@ -126,7 +126,10 @@ const { createAttendance } = require('../attendance');
     const desk2 = createAttendance({
       db, ev, secret: 'test-secret', now, gap: async () => {},
       groups: () => (connected ? wa : null), waState: () => (connected ? 'connected' : 'disconnected'),
-      activity: { recordEvent: (e) => { logged.push(e); return e; }, loadActivity: () => [] },
+      activity: { recordEvent: (e) => { logged.push(e); return e; }, loadActivity: () => [
+        { id: 'a1', at: new Date(clock).toISOString(), category: 'members', type: 'ok', title: 'Ours', actor: { role: 'attendance', name: 'Desk' }, meta: {} },
+        { id: 'n1', at: new Date(clock).toISOString(), category: 'send', type: 'ok', title: 'Nurturing send', actor: { role: 'nurturing', name: 'Nur' }, meta: {} },
+      ] },
       users: { verify: (t) => (roles[t] ? { id: t, username: t, displayName: t, role: roles[t] } : null) },
       readBody: async (req) => JSON.stringify(req.body || {}),
       jsonResponse: (res, status, body) => Object.assign(res, { status, body }),
@@ -141,6 +144,11 @@ const { createAttendance } = require('../attendance');
     }
     const rows = (await call2('GET', 'program', { token: 'team', query: { id: today.id } })).body.volunteers;
     const ids = (names) => rows.filter((v) => names.includes(v.name)).map((v) => v.rowId);
+
+    // The activity page shows a team its own work only; the admin sees all.
+    roles.boss = 'admin';
+    assert.deepStrictEqual((await call2('GET', 'wa-activity', { token: 'team' })).body.items.map((i) => i.title), ['Ours']);
+    assert.deepStrictEqual((await call2('GET', 'wa-activity', { token: 'boss' })).body.items.map((i) => i.title).sort(), ['Nurturing send', 'Ours']);
 
     // Ravi is already in the group: no add, no wait. Offline, a new job cannot even start.
     connected = false;
@@ -168,6 +176,9 @@ const { createAttendance } = require('../attendance');
     assert.strictEqual((await call2('GET', 'group-job', { token: 'team', query: { job: second.jobId } })).body.status, 'waiting');
     connected = true;
     dropAfter = Infinity;
+    await desk2.runJobs(); await new Promise((r) => setTimeout(r, 60)); // too soon: it waits its minute
+    assert.strictEqual((await call2('GET', 'group-job', { token: 'team', query: { job: second.jobId } })).body.status, 'waiting');
+    clock += 61000;
     await desk2.runJobs(); await new Promise((r) => setTimeout(r, 60));
     mid = (await call2('GET', 'group-job', { token: 'team', query: { job: second.jobId } })).body;
     assert.strictEqual(mid.status, 'done');
