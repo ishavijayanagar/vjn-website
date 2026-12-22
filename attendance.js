@@ -346,6 +346,15 @@
     }).catch(function (err) { button.disabled = false; error.textContent = err.message || "Could not create the event."; });
   }
 
+  /* Group state shown on each row (team only): in the group, a join link was sent, or why not. */
+  function groupTag(v) {
+    if (!TEAM) return "";
+    if (v.inGroup) return '<em class="tag grp">In group</em>';
+    if (v.groupNote && v.groupNote.indexOf("Not added") === 0) return '<em class="tag grp bad" title="' + esc(v.groupNote) + '">' + esc(v.groupNote.length > 40 ? v.groupNote.slice(0, 38) + "…" : v.groupNote) + "</em>";
+    if (v.inviteSent) return '<em class="tag grp warn">Link sent</em>';
+    return "";
+  }
+
   function rowHtml(v) {
     var sub = [v.phone ? '<span class="num">' + esc(v.phone) + "</span>" : "", esc(v.area || ""), esc(v.remarks || "")].filter(Boolean).join(" · ");
     var btn = function (val, label, cls) {
@@ -358,7 +367,7 @@
     var state = v.attended === "yes" ? " is-yes" : v.attended === "no" ? " is-no" : "";
     var missing = v.area && v.ie || String(v.rowId).indexOf("tmp-") === 0 ? ""
       : '<button type="button" class="missing" data-details="' + esc(v.rowId) + '">Add missing details</button>';
-    return '<div class="row' + state + '"><div class="who"><div class="name"><b>' + esc(v.name) + "</b>" + (v.tag ? '<em class="tag">' + esc(v.tag) + "</em>" : "") +
+    return '<div class="row' + state + '"><div class="who"><div class="name"><b>' + esc(v.name) + "</b>" + (v.tag ? '<em class="tag">' + esc(v.tag) + "</em>" : "") + groupTag(v) +
       '</div><p class="sub">' + sub + (v.checkedIn ? " · checked in" : "") + "</p>" + missing + "</div>" +
       '<div class="seg" role="group" aria-label="Attendance for ' + esc(v.name) + '">' + btn("yes", "Present", "yes") + btn("no", "Absent", "no") + "</div>" + contact + "</div>";
   }
@@ -389,7 +398,10 @@
     $("extra").innerHTML = extra;
     $("extra").hidden = !extra;
     // Under the last row, where the person's thumb just was, so there is nothing to scroll back for.
-    $("after").innerHTML = TEAM && total && marked === total ? '<button type="button" class="btn primary wide" data-act="group">Add to WhatsApp group</button>' : "";
+    var done = current.volunteers.filter(function (v) { return v.inGroup; }).length;
+    var fab = TEAM && total && marked === total && done < total;
+    $("after").innerHTML = fab ? '<button type="button" class="fab" data-act="group"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-6 1.2-6 3.5V19h8v-2.5c0-1 .4-1.9 1-2.6A9 9 0 0 0 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg>Add to WhatsApp group</button>'
+      : TEAM && total && done === total ? '<p class="grp-done">✓ All ' + total + " are in the WhatsApp group</p>" : "";
   }
 
   function renderRoster() {
@@ -734,7 +746,7 @@
     var names = function (a) { return vols.filter(function (v) { return v.attended === a; }).map(function (v) { return v.name; }); };
     var yes = names("yes"), no = names("no"), rest = names("");
     var text = "*" + current.title + "* (" + dateLabel(current) + ")\nPresent: " + yes.length + " · Absent: " + no.length + (rest.length ? " · Not marked: " + rest.length : "") +
-      (yes.length ? "\n\nPresent:\n" + yes.join("\n") : "") + (no.length ? "\n\nAbsent:\n" + no.join("\n") : "");
+      (yes.length ? "\n\nPresent:\n" + yes.join("\n") : "") + (no.length ? "\n\nAbsent:\n" + no.join("\n") : "") + (rest.length ? "\n\nNot marked:\n" + rest.join("\n") : "");
     openSheet("Summary", '<p class="meta">Present ' + yes.length + " · Absent " + no.length + " · Not marked " + rest.length + '</p><div class="btn-row"><a class="btn primary" target="_blank" rel="noopener" href="' + esc(waLink(text)) + '">Send on WhatsApp</a></div>');
   }
 
@@ -852,7 +864,10 @@
       renderRows();
     } else if (d.act === "group") groupSheet();
     else if (d.act === "new-event") eventSheet();
-    else if (d.act === "remind") turnOnReminders();
+    else if (d.act === "remind") { closeSheet(); turnOnReminders(); }
+    else if (d.act === "install") {
+      if (installEvent) { var ev = installEvent; installEvent = null; closeSheet(); ev.prompt(); ev.userChoice.then(function (c) { if (c.outcome !== "accepted") snooze("att_nudge_install", 2); }); }
+    } else if (d.act === "nudge-later") { snooze(d.key, Number(d.days)); closeSheet(); if (d.key === "att_nudge_install") setTimeout(function () { nudge(false); }, 400); }
     else if (d.act === "signout") {
       if (!queue.length || confirm(queue.length + " changes have not been sent yet. Sign out and send them after the next sign-in?")) signOut();
     } else if (d.nav) {
@@ -915,7 +930,7 @@
         clearTimeout(slow);
         keepSession(data);
         render();
-        loadPrograms();
+        loadPrograms().then(function () { nudge(true); });
         flush();
       }).catch(function (err) {
         clearTimeout(slow);
@@ -934,6 +949,54 @@
     }
   });
 
+  /* ── Nudges: install the app, turn reminders on ── */
+
+  var installEvent = null;
+  var DAY = 86400000;
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvent = e; });
+  window.addEventListener("appinstalled", function () { store.set("att_installed", true); installEvent = null; closeSheet(); toast("App installed"); });
+
+  /* Running from the home screen? Known for sure when opened that way; a phone that installed it earlier is remembered. */
+  function isInstalled() {
+    var standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+    if (standalone) store.set("att_installed", true);
+    return standalone || store.get("att_installed", false);
+  }
+  var snoozed = function (key) { return Date.now() - store.get(key, 0) < 0; };
+  var snooze = function (key, days) { store.set(key, Date.now() + days * DAY); };
+
+  function installSheet() {
+    var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    var how = installEvent ? '<div class="btn-row"><button type="button" class="btn primary" data-act="install">Install the app</button><button type="button" class="btn" data-act="nudge-later" data-key="att_nudge_install" data-days="2">Not now</button></div>'
+      : '<p class="meta">' + (ios ? "Tap the Share button in Safari, then <b>Add to Home Screen</b>." : "Open the browser menu (⋮), then choose <b>Install app</b> or <b>Add to Home screen</b>.") +
+        '</p><div class="btn-row"><button type="button" class="btn primary" data-act="nudge-later" data-key="att_nudge_install" data-days="2">Got it</button></div>';
+    openSheet("Install this app", '<p class="lead">Open attendance in one tap from your home screen. It also keeps working with a weak signal' + (ios ? ", and iPhone only shows reminders once it is installed" : "") + "." + "</p>" + how);
+  }
+
+  function reminderSheet() {
+    var blocked = window.Notification && Notification.permission === "denied";
+    openSheet("Turn on reminders", '<p class="lead">You will be told the evening before an event, on the morning of it, and when it ends so you can mark who came.</p>' +
+      (blocked ? '<p class="meta">Notifications are blocked for this site. Allow them in the browser or phone settings, then come back.</p><div class="btn-row"><button type="button" class="btn primary" data-act="nudge-later" data-key="att_nudge_remind" data-days="7">Got it</button></div>'
+        : '<div class="btn-row"><button type="button" class="btn primary" data-act="remind">Turn on reminders</button><button type="button" class="btn" data-act="nudge-later" data-key="att_nudge_remind" data-days="1">Not now</button></div>'));
+  }
+
+  /* Right after sign-in (fresh) or when the page opens: install first, then reminders. Asks again later if put off. */
+  function nudge(fresh) {
+    if (!TEAM || !token || $("sheet").classList.contains("open") || ($("modal") && $("modal").open)) return;
+    if (!isInstalled() && (fresh || !snoozed("att_nudge_install"))) return installSheet();
+    if (!remindersOn() && "Notification" in window && (isInstalled() || !/iphone|ipad|ipod/i.test(navigator.userAgent)) && (fresh || !snoozed("att_nudge_remind"))) reminderSheet();
+  }
+
+  /* A notification opens its event: ?event=<id> on a fresh start, or a message from the service worker when the desk is already open. */
+  function openFromNotice(id) {
+    if (!TEAM || !token || !id) return;
+    var go = function () { if (programs.some(function (p) { return p.id === id; })) openProgram(id); };
+    if (programs.length) go(); else loadPrograms().then(go);
+  }
+  var wanted = new URLSearchParams(location.search).get("event");
+  if (wanted && history.replaceState) history.replaceState(null, "", location.pathname);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && e.data.openEvent) openFromNotice(e.data.openEvent); });
+
   /* ── Start ── */
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
@@ -946,7 +1009,7 @@
     flush();
   } else if (token) {
     render();
-    loadPrograms();
+    loadPrograms().then(function () { if (wanted) openFromNotice(wanted); else setTimeout(function () { nudge(false); }, 1500); });
     flush();
     // A fresh token each visit, so a phone in use stays signed in.
     call("/vjn/refresh", { token: token }).then(function (data) { keepSession(data); paintMe(); }).catch(failed);

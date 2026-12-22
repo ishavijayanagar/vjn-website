@@ -227,7 +227,9 @@ function createAttendance({
     const from = new Date(now() + TZ_OFFSET_MS - 7 * DAY_MS).toISOString().slice(0, 10);
     const due = programs().filter((p) => {
       const d = day(p.startdate);
-      return d && d >= from && d <= today() && (!p.volunteers.length || p.volunteers.some((v) => !v.attended));
+      const last = day(p.enddate) || d;
+      // The day itself is covered by the three event notices below.
+      return d && d >= from && last < today() && (!p.volunteers.length || p.volunteers.some((v) => !v.attended));
     });
     if (!due.length) return;
     const out = await push.notify('attendance', {
@@ -243,8 +245,55 @@ function createAttendance({
     if (out && out.sent) kvPut.run('att_reminded', JSON.stringify(today()));
   }
 
-  function start(everyMs = 30 * 60 * 1000) {
-    const timer = setInterval(() => { remind().catch((e) => log(`[attendance] reminder: ${e.message}`)); }, everyMs);
+  /* The three notices every event gets: the evening before, the morning of, and when it ends. */
+
+  const minutesOf = (hm) => { const m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+  /** Minute of the day (IST) the event's last slot ends. Falls back to the last time in the timings text, then 8pm. */
+  function endMinute(p) {
+    const slots = (p.slots || []).filter((s) => minutesOf(s.end) !== null);
+    if (slots.length) return Math.max(...slots.map((s) => minutesOf(s.end)));
+    const times = [...String(p.timings || '').matchAll(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/gi)].map((m) => {
+      let h = Number(m[1]) % 12;
+      if (/pm/i.test(m[3])) h += 12;
+      return h * 60 + Number(m[2] || 0);
+    });
+    return times.length ? Math.max(...times) : 20 * 60;
+  }
+
+  async function eventNotices() {
+    if (!push) return;
+    const ist = new Date(now() + TZ_OFFSET_MS);
+    const minute = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    const tomorrow = new Date(now() + TZ_OFFSET_MS + DAY_MS).toISOString().slice(0, 10);
+    for (const p of programs()) {
+      const first = day(p.startdate);
+      if (!first) continue;
+      const last = day(p.enddate) || first;
+      const end = endMinute(p);
+      const when = p.timings ? ` · ${String(p.timings).split('\n')[0]}` : '';
+      const notices = [];
+      if (first === tomorrow && minute >= 18 * 60) notices.push(['eve', `Tomorrow: ${p.title}`, `Event is tomorrow${when}. Be ready to mark attendance.`]);
+      if (first === today() && minute >= 6 * 60 && minute < end) notices.push(['morning', `Today: ${p.title}`, `Event is today${when}. Attendance opens now.`]);
+      if (last === today() && minute >= end && minute < end + 8 * 60) notices.push(['end', `Event over: ${p.title}`, 'Mark who came and send the summary.']);
+      for (const [kind, title, body] of notices) {
+        const key = `att_n_${p.id}_${first}_${kind}`;
+        if (kvJson(key, false)) continue;
+        const out = await push.notify('attendance', {
+          title, body, url: `attendance.html?event=${encodeURIComponent(p.id)}`, tag: `vjn-attendance-${kind}-${p.id}`, kind: 'internal', urgency: 'high', ttl: 6 * 3600,
+        });
+        // Only counts as sent once a phone received it; otherwise the next tick tries again.
+        if (out && out.sent) kvPut.run(key, JSON.stringify(true));
+      }
+    }
+  }
+
+  function start(everyMs = 5 * 60 * 1000) {
+    const tick = () => {
+      eventNotices().catch((e) => log(`[attendance] event notices: ${e.message}`));
+      remind().catch((e) => log(`[attendance] reminder: ${e.message}`));
+    };
+    const timer = setInterval(tick, everyMs);
     if (timer.unref) timer.unref();
   }
 
@@ -352,10 +401,17 @@ function createAttendance({
       const job = whatsApp().job(String(query.job || ''));
       if (!job) throw fail(404, 'Job not found.');
       if (job.status === 'done') {
+        const why = (digits) => {
+          const line = (job.errors || []).find((e) => String(e).startsWith(`${digits}:`));
+          return line ? String(line).slice(digits.length + 1).trim() : 'not reached';
+        };
+        const group = job.groupName ? ` ${job.groupName}` : '';
         for (const v of program().volunteers) {
-          const result = job.results[`91${last10(v.phone)}`];
-          if (result === 'added' || result === 'already') ev.updateVolunteer({ rowId: v.rowId, inGroup: true });
-          else if (result === 'invited') ev.updateVolunteer({ rowId: v.rowId, inviteSent: true });
+          const digits = `91${last10(v.phone)}`;
+          const result = job.results[digits];
+          if (result === 'added' || result === 'already') ev.updateVolunteer({ rowId: v.rowId, inGroup: true, groupNote: `Added to${group}`.trim() });
+          else if (result === 'invited') ev.updateVolunteer({ rowId: v.rowId, inviteSent: true, groupNote: 'Not added: join link sent instead' });
+          else if (result === 'failed') ev.updateVolunteer({ rowId: v.rowId, groupNote: `Not added: ${why(digits)}` });
         }
       }
       return { status: job.status, done: job.done, total: job.total, added: job.added || 0, invited: job.invited || 0, errors: job.errors.slice(-5) };
@@ -388,7 +444,7 @@ function createAttendance({
     return true;
   }
 
-  return { handle, remind, start, makeLink, openLink };
+  return { handle, remind, eventNotices, start, makeLink, openLink };
 }
 
 module.exports = { createAttendance, TEAM_ROLES };

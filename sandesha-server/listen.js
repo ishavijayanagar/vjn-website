@@ -4931,6 +4931,7 @@ function startScheduler() {
   vjnMirror.start();
   vjnInbox.start();
   vjnReminders.start();
+  vjnAttendance.start();
   vjnRoster.start();
   // Hourly housekeeping: fold the write-ahead log back into the database file and drop expired logins.
   const maintain = () => {

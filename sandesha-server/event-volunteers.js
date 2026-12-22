@@ -86,7 +86,7 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
       name: v.volunteer_name || '', phone: v.phone || '', area: v.area_of_stay || '', 'ie completion': v.ie_completion || '',
       attended: att === 'yes' ? 'Present' : att === 'no' ? 'Absent' : '', 'attendance time': v.attendance_at || '',
       remarks: v.volunteer_remarks || '', 'added by': v.added_by || '', source: v.source || '',
-      'checked in': v.checked_in_at ? 'yes' : '', 'whatsapp group': yes(v.in_wa_group) ? 'yes' : '', updated: v.updated_at || '',
+      'checked in': v.checked_in_at ? 'yes' : '', 'whatsapp group': v.group_note || (yes(v.in_wa_group) ? 'Added' : ''), updated: v.updated_at || '',
     };
   }
 
@@ -144,6 +144,7 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
       ieCompletion: r.ie_completion || '',
       attended: String(r.attended || '').toLowerCase(),
       inGroup: yes(r.in_wa_group),
+      groupNote: r.group_note || '',
       inviteSent: yes(r.invite_sent),
       attendanceAt: r.attendance_at || '',
       addedBy: r.added_by || '',
@@ -375,6 +376,7 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
       row.attendance_at = row.attended ? t : '';
     }
     if (data.inGroup !== undefined) row.in_wa_group = yes(data.inGroup) ? 'yes' : 'no';
+    if (data.groupNote !== undefined) row.group_note = String(data.groupNote || '').slice(0, 200);
     if (data.inviteSent !== undefined) row.invite_sent = yes(data.inviteSent) ? 'yes' : 'no';
     row.updated_at = t;
     write(row);

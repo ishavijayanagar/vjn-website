@@ -95,5 +95,16 @@ const { createAttendance } = require('../attendance');
   clock += 20 * 86400e3;
   assert.strictEqual((await call('GET', 'program', { query: { t: l } })).status, 401);
 
+  // The three notices for an event on 2026-12-22, 9:00-11:00: evening before, morning of, and when it ends.
+  clock = Date.parse('2026-12-01T10:00:00+05:30');
+  listings.save('programs', '', { title: 'Seva Day', startdate: '2026-12-22', starttime: '09:00', endtime: '11:00', status: 'Open', volunteering_available: 'yes', volunteers_needed: '3' });
+  const notices = async (iso) => { sent.length = 0; clock = Date.parse(iso); await desk.eventNotices(); await desk.eventNotices(); return sent.filter((n) => /Seva Day/.test(n.title)).map((n) => n.title); };
+  assert.deepStrictEqual(await notices('2026-12-21T17:00:00+05:30'), []);
+  assert.deepStrictEqual(await notices('2026-12-21T18:30:00+05:30'), ['Tomorrow: Seva Day']);
+  assert.deepStrictEqual(await notices('2026-12-22T05:00:00+05:30'), []);
+  assert.deepStrictEqual(await notices('2026-12-22T07:00:00+05:30'), ['Today: Seva Day']);
+  assert.deepStrictEqual(await notices('2026-12-22T10:30:00+05:30'), []);
+  assert.deepStrictEqual(await notices('2026-12-22T11:05:00+05:30'), ['Event over: Seva Day']);
+
   console.log('attendance.test.js: ok');
 })().catch((err) => { console.error(err); process.exit(1); });

@@ -104,9 +104,10 @@ const EV_HEADERS = [
 // They go to a separate Google Sheet linked once with setCheckinSheet("<sheet URL or ID>")
 // (run from the Apps Script editor). Until it is linked, the tabs are made in this spreadsheet.
 const CHECKIN_SHEET_ID_PROP = "CHECKIN_SHEET_ID";
-// Volunteer interests entered by the team (the vol_interests table): one tab per month, in their own Google Sheet (link it with setInterestSheet).
+// Attendance desk: every volunteer on every event, one tab per month ("Dec 2026"). Optional own spreadsheet (link it with setAttendanceSheet); otherwise the tabs go in this one.
 const ATTENDANCE_SHEET_ID_PROP = "ATTENDANCE_SHEET_ID";
 const ATTENDANCE_HEADERS = ["Event Date", "Event Name", "Name", "Phone", "Area", "IE Completion", "Attended", "Attendance Time", "Remarks", "Added By", "Source", "Checked In", "WhatsApp Group", "Updated"];
+// Volunteer interests entered by the team (the vol_interests table): one tab per month, in their own Google Sheet (link it with setInterestSheet).
 const INTEREST_SHEET_ID_PROP = "INTEREST_SHEET_ID";
 // Only these go to the sheet: nothing else about a person is copied there.
 const INTEREST_HEADERS = [
@@ -773,7 +774,7 @@ function vjnTable_(tbl) {
   if (tbl === "promos") return { sheet: PROMOTIONS_SHEET, headers: PROMO_HEADERS, key: "id" };
   if (tbl === "checkins") return { sheet: "", headers: CHECKIN_HEADERS.concat(["id"]), key: "id", monthly: true };
   if (tbl === "attendance") {
-    return { sheet: "", headers: ATTENDANCE_HEADERS.concat(["id"]), key: "id", monthly: true, bookProp: ATTENDANCE_SHEET_ID_PROP };
+    return { sheet: "", headers: ATTENDANCE_HEADERS.concat(["id"]), key: "id", monthly: true, bookProp: ATTENDANCE_SHEET_ID_PROP, format: formatAttendanceTab_ };
   }
   if (tbl === "ev") return { sheet: EVENT_VOLUNTEERS_SHEET, headers: EV_HEADERS.concat(["pi_synced"]), key: "row_id" };
   if (tbl === "volInterests") {
@@ -854,6 +855,57 @@ function setAttendanceSheet(urlOrId) {
   PropertiesService.getScriptProperties().setProperty(ATTENDANCE_SHEET_ID_PROP, id);
 }
 
+/** Editor-friendly: paste the attendance spreadsheet URL below, Save, then Run this once. */
+function linkAttendanceSheet() {
+  setAttendanceSheet("https://docs.google.com/spreadsheets/d/1xMjRNq9IAxTa7HyPGkwm0e3jd-ku_r5OqYwDLBYxPa8/edit?gid=0#gid=0");
+}
+
+/**
+ * Makes an attendance tab easy to read: Present green, Absent red, group status green/red, and a small
+ * count block to the right of the table. Safe to run again (it replaces the rules and the block).
+ */
+function formatAttendanceTab_(sheet) {
+  const headers = sheetHeadersLower_(sheet);
+  const col = function (name) { return headers.indexOf(name) + 1; };
+  const letter = function (c) { return sheet.getRange(1, c).getA1Notation().replace(/\d+/g, ""); };
+  const attended = col("attended"), group = col("whatsapp group"), name = col("name");
+  if (!attended || !group || !name) return;
+  sheet.setFrozenRows(1);
+  const rows = Math.max(sheet.getMaxRows() - 1, 1);
+  const rule = function (c, how, text, bg, fg) {
+    const r = SpreadsheetApp.newConditionalFormatRule().setRanges([sheet.getRange(2, c, rows, 1)]);
+    (how === "equal" ? r.whenTextEqualTo(text) : r.whenTextStartsWith(text)).setBackground(bg).setFontColor(fg);
+    return r.build();
+  };
+  sheet.setConditionalFormatRules([
+    rule(attended, "equal", "Present", "#e6f2ea", "#2f7d4a"),
+    rule(attended, "equal", "Absent", "#f7e7e4", "#a83a2c"),
+    rule(group, "starts", "Not added", "#f7e7e4", "#a83a2c"),
+    rule(group, "starts", "Added", "#e6f2ea", "#2f7d4a"),
+  ]);
+  const at = headers.length + 2;
+  const a = letter(attended), n = letter(name);
+  const v = letter(at + 1);
+  sheet.getRange(1, at, 5, 2).setValues([
+    ["Summary", ""],
+    ["Total", "=COUNTA(" + n + "2:" + n + ")"],
+    ["Present", "=COUNTIF(" + a + "2:" + a + ',"Present")'],
+    ["Absent", "=COUNTIF(" + a + "2:" + a + ',"Absent")'],
+    ["Not marked", "=" + v + "2-" + v + "3-" + v + "4"],
+  ]);
+  sheet.getRange(1, at, 1, 2).setFontWeight("bold").setBackground("#c8a96e");
+  sheet.getRange(2, at, 4, 1).setFontWeight("bold");
+}
+
+/** Run once from the editor to give the attendance tabs that already exist the same look. */
+function formatAttendanceTabs() {
+  const id = PropertiesService.getScriptProperties().getProperty(ATTENDANCE_SHEET_ID_PROP);
+  const book = id ? SpreadsheetApp.openById(id) : ss_();
+  book.getSheets().forEach(function (sheet) {
+    if (/^[A-Z][a-z]{2} \d{4}$/.test(sheet.getName())) formatAttendanceTab_(sheet);
+  });
+}
+
 /** Links the Google Sheet that holds the monthly volunteering-interest tabs. */
 function setInterestSheet(urlOrId) {
   const m = String(urlOrId || "").match(/\/d\/([a-zA-Z0-9_-]+)/);
@@ -869,12 +921,14 @@ function linkInterestSheet() {
 }
 
 /** A tab with the given header row in another spreadsheet, made if missing. */
-function ensureTabIn_(book, name, headers) {
+function ensureTabIn_(book, name, headers, afterCreate) {
   let sheet = book.getSheetByName(name);
   if (sheet) return sheet;
   sheet = book.insertSheet(name);
   sheet.appendRow(headers);
   sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#c8a96e");
+  sheet.setFrozenRows(1);
+  if (afterCreate) afterCreate(sheet);
   // The id only lets the mirror find a row again; people reading the sheet don't need it.
   const idAt = headers.indexOf("id");
   if (idAt >= 0) sheet.hideColumns(idAt + 1);
@@ -911,7 +965,7 @@ function setTextColumns_(sheet, headers) {
 }
 
 function mirrorRows_(t, sheetName, ops, book) {
-  const sheet = book ? ensureTabIn_(book, sheetName, t.headers) : (ensureSheet_(sheetName, t.headers), ss_().getSheetByName(sheetName));
+  const sheet = book ? ensureTabIn_(book, sheetName, t.headers, t.format) : (ensureSheet_(sheetName, t.headers), ss_().getSheetByName(sheetName));
   const headers = sheetHeadersLower_(sheet);
   if (book) setTextColumns_(sheet, headers);
   const keyIx = headers.indexOf(t.key);

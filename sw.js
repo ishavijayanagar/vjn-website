@@ -1,4 +1,4 @@
-const CACHE_NAME = "isha-vjn-v218";
+const CACHE_NAME = "isha-vjn-v219";
 // Only unversioned files here: pages ask for "style.css?v=…" and each of
 // those is cached the first time it is fetched (see the fetch handler).
 const PRECACHE = [
@@ -7,8 +7,8 @@ const PRECACHE = [
   "./programs.html",
   "./volunteering.html",
   "./attendance.html",
-  "./attendance.css?v=47",
-  "./attendance.js?v=29",
+  "./attendance.css?v=48",
+  "./attendance.js?v=32",
   "./attendance-login.js?v=2",
   "./detail.html",
   "./config.js",
@@ -121,7 +121,11 @@ self.addEventListener("notificationclick", function (event) {
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
         for (var i = 0; i < list.length; i++) {
           // Not a coordinator's link: that one carries "?t=".
-          if (/\/attendance\.html$/.test(list[i].url) && "focus" in list[i]) return list[i].focus();
+          if (/\/attendance\.html(\?(?!.*\bt=).*)?$/.test(list[i].url) && "focus" in list[i]) {
+            var open = (url.match(/[?&]event=([^&]+)/) || [])[1];
+            if (open) list[i].postMessage({ openEvent: decodeURIComponent(open) });
+            return list[i].focus();
+          }
         }
         return self.clients.openWindow && self.clients.openWindow(url);
       })
