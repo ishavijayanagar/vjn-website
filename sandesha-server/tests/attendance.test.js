@@ -184,6 +184,28 @@ const { createAttendance } = require('../attendance');
     assert.strictEqual(mid.status, 'done');
     assert.strictEqual(mid.added, 2);
     assert.deepStrictEqual(calls, ['919000000003', '919000000004']);
+    // A WhatsApp call that never answers does not freeze the jobs: the job waits a minute, then goes on.
+    let hang = true;
+    const slow = { groupName: async () => 'Seva Group', members: () => (hang ? new Promise(() => {}) : Promise.resolve([])), addOne: async () => ({ result: 'added' }) };
+    const desk3 = createAttendance({
+      db, ev, secret: 'test-secret', now, gap: async () => {}, callTimeoutMs: 30,
+      groups: () => slow, waState: () => 'connected', activity: { recordEvent: () => {}, loadActivity: () => [] },
+      users: { verify: (t) => (roles[t] ? { id: t, username: t, displayName: t, role: roles[t] } : null) },
+      readBody: async (req) => JSON.stringify(req.body || {}),
+      jsonResponse: (res, status, body) => Object.assign(res, { status, body }),
+    });
+    const call3 = async (method, path, { token, body, query } = {}) => {
+      const res = {};
+      await desk3.handle({ method, body, headers: token ? { authorization: `Bearer ${token}` } : {} }, res, { pathname: `/attendance/${path}`, query: query || {} });
+      return res;
+    };
+    const hung = (await call3('POST', 'group-add', { token: 'team', body: { id: today.id, groupJid: 'g@g.us', rowIds: ids(['Meena']) } })).body;
+    await new Promise((r) => setTimeout(r, 150));
+    assert.strictEqual((await call3('GET', 'group-job', { token: 'team', query: { job: hung.jobId } })).body.status, 'waiting');
+    hang = false;
+    clock += 61000;
+    await desk3.runJobs(); await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual((await call3('GET', 'group-job', { token: 'team', query: { job: hung.jobId } })).body.status, 'done');
     const after = (await call2('GET', 'program', { token: 'team', query: { id: today.id } })).body.volunteers;
     assert.ok(after.filter((v) => ['Meena', 'Latha', 'Suresh', 'Ravi'].includes(v.name)).every((v) => v.inGroup));
   }

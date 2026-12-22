@@ -231,6 +231,7 @@
     $("me").dataset.state = state; // the dot on the profile button
     var fab = document.querySelector(".fab");
     if (fab) {
+      fab.dataset.wa = state;
       if (state === "online") { fab.removeAttribute("aria-disabled"); fab.removeAttribute("title"); }
       else { fab.setAttribute("aria-disabled", "true"); fab.title = "WhatsApp is not connected"; }
     }
@@ -238,6 +239,8 @@
       $("wa").dataset.state = state;
       $("waText").textContent = waLabel(state);
     }
+    var bars = document.querySelectorAll(".wa-prog"); // progress while WhatsApp is connecting
+    for (var b = 0; b < bars.length; b++) bars[b].hidden = state !== "connecting";
     var line = document.querySelector(".act-status");
     if (line) { line.dataset.state = state; line.lastChild.textContent = "WhatsApp is " + waLabel(state).toLowerCase(); }
   }
@@ -409,7 +412,7 @@
     // Under the last row, where the person's thumb just was, so there is nothing to scroll back for.
     var done = current.volunteers.filter(function (v) { return v.inGroup; }).length;
     var fab = TEAM && total && marked === total && done < total;
-    $("after").innerHTML = fab ? '<button type="button" class="fab" data-act="group' + (waNow === "online" ? '"' : '" aria-disabled="true" title="WhatsApp is not connected"') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-6 1.2-6 3.5V19h8v-2.5c0-1 .4-1.9 1-2.6A9 9 0 0 0 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg>Add to WhatsApp group</button>'
+    $("after").innerHTML = fab ? '<button type="button" class="fab" data-wa="' + waNow + '" data-act="group' + (waNow === "online" ? '"' : '" aria-disabled="true" title="WhatsApp is not connected"') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.3 0-6 1.2-6 3.5V19h8v-2.5c0-1 .4-1.9 1-2.6A9 9 0 0 0 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg>Add to WhatsApp group</button>'
       : TEAM && total && done === total ? '<p class="grp-done">✓ All ' + total + " are in the WhatsApp group</p>" : "";
   }
 
@@ -467,7 +470,7 @@
       '<div class="prof-head"><i class="avatar big" aria-hidden="true">' + esc(myName().charAt(0).toUpperCase()) + '</i><div><h2 id="modalTitle">' + esc(myName()) + "</h2><p>" + esc(today) + "</p></div>" +
       '<button type="button" class="icon-btn" data-act="close-modal" aria-label="Close">✕</button></div>' +
       '<div class="prof-list"><div class="pop-row static"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1.4-3.9A8 8 0 1 1 9.9 18.6L5 19Z"/></svg>WhatsApp' +
-      '<span class="wa" id="wa" data-state="' + esc(waNow) + '"><i aria-hidden="true"></i><span id="waText">' + esc(state) + "</span></span></div>" +
+      '<span class="wa" id="wa" data-state="' + esc(waNow) + '"><i aria-hidden="true"></i><span id="waText">' + esc(state) + '</span></span></div><div class="wa-prog" id="waProg" role="progressbar" aria-label="Connecting to WhatsApp"' + (waNow === "connecting" ? "" : " hidden") + "></div>" +
       '<button type="button" class="pop-row" data-act="wa-activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>WhatsApp activity<span class="chev" aria-hidden="true">›</span></button>' +
       '<button type="button" class="pop-row" data-act="remind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2ZM10 21h4"/></svg>Reminders<span class="' + (on ? "is-on" : "is-off") + '">' + (on ? "On" : "Turn on") + "</span></button>" +
       '<button type="button" class="pop-row danger" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg>Sign out</button></div>';
@@ -851,7 +854,7 @@
     var d = actData;
     var state = waNow;
     var list = d ? d.items.filter(function (e) { return actFilter === "all" || (actFilter === "bad" ? actProblem(e) : e.kind === actFilter); }) : [];
-    $("actBody").innerHTML = '<p class="act-status" data-state="' + esc(state) + '"><i aria-hidden="true"></i>WhatsApp is ' + esc(state) + "</p>" +
+    $("actBody").innerHTML = '<p class="act-status" data-state="' + esc(state) + '"><i aria-hidden="true"></i>WhatsApp is ' + esc(state) + '</p><div class="wa-prog" role="progressbar" aria-label="Connecting to WhatsApp"' + (state === "connecting" ? "" : " hidden") + "></div>" +
       '<div class="act-filters" role="group" aria-label="Filter">' + ACT_FILTERS.map(function (f) { return '<button type="button" data-act="act-filter" data-f="' + f[0] + '" aria-pressed="' + (actFilter === f[0]) + '">' + f[1] + "</button>"; }).join("") + "</div>" +
       (!d ? '<p class="empty">Loading…</p>' : list.length ? list.map(actCard).join("") : '<p class="empty">Nothing here yet. Group adds and messages appear as they happen.</p>');
   }

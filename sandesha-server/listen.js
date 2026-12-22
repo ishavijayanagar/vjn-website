@@ -456,6 +456,8 @@ function isRealPhoneNumber(digits) {
   return normalised.length >= 10 && normalised.length <= 13;
 }
 
+let lastContactSync = 0; // when the phone-book import last ran (not repeated on every reconnect)
+
 async function syncPhoneBookContacts(waClient) {
   try {
     log('[contacts] syncing phone-book contacts from WhatsApp…');
@@ -852,11 +854,16 @@ function wireClientEvents(c) {
         setupDone = true;
       }
 
-      // Import phone-book contacts 60s after ready — avoids competing with the poller
-      // and other heavy Puppeteer calls that happen at startup
-      setTimeout(() => {
+      // Import phone-book contacts well after ready, so it does not compete with the poller and the
+      // other heavy Puppeteer calls at startup (the Pi has under 1 GB). It is skipped while a group
+      // add is running, and not repeated on every reconnect.
+      const trySync = () => {
+        if (vjnAttendance.busy()) { setTimeout(trySync, 5 * 60 * 1000); return; }
+        if (Date.now() - lastContactSync < 6 * 60 * 60 * 1000) return;
+        lastContactSync = Date.now();
         syncPhoneBookContacts(c).catch((err) => log('contact sync:', err.message));
-      }, 60000);
+      };
+      setTimeout(trySync, 10 * 60 * 1000);
 
       log('Setup complete!');
       log(`Dashboard: http://127.0.0.1:${LISTEN_PORT}/`);

@@ -48,6 +48,7 @@ function createAttendance({
   groups = () => null, // the WhatsApp side, once it is connected
   activity = null, // the shared activity log (group adds, sends)
   gap = () => new Promise((r) => setTimeout(r, 75000 + Math.random() * 75000)), // random pause between real group adds
+  callTimeoutMs = 45000, // one WhatsApp call may take this long; a hung one pauses the job instead of freezing it
   waState = () => 'disconnected',
   readPhoto = null, // AI reading of a photographed list → { rows }
   now = () => Date.now(), log = () => {},
@@ -264,6 +265,13 @@ function createAttendance({
 
   let running = false;
   /** Works through the saved group adds, one person at a time. Stops quietly when WhatsApp is not connected and picks up again when it is. */
+  /** A WhatsApp call that never answers must not freeze every group job until a restart. */
+  function limited(promise, what) {
+    let timer;
+    const cut = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(`WhatsApp did not answer (${what})`), { timedOut: true })), callTimeoutMs); });
+    return Promise.race([promise, cut]).finally(() => clearTimeout(timer));
+  }
+
   async function runJobs() {
     if (running) return;
     running = true;
@@ -277,9 +285,9 @@ function createAttendance({
         j.retry_at = 0;
         try {
           if (!j.data.checked) {
-            if (!j.data.groupName) j.data.groupName = await wa.groupName(j.group_jid).catch(() => '');
+            if (!j.data.groupName) j.data.groupName = await limited(wa.groupName(j.group_jid), 'group name').catch((e) => { if (e.timedOut) throw e; return ''; });
             // Anyone already in the group is settled at once, with no add and no wait.
-            const inside = await wa.members(j.group_jid).catch(() => []);
+            const inside = await limited(wa.members(j.group_jid), 'group members').catch((e) => { if (e.timedOut) throw e; return []; });
             for (const digits of j.data.numbers) {
               if (inside.includes(digits.slice(-10))) { j.data.results[digits] = 'already'; applyResult(j, digits, 'already'); }
             }
@@ -292,7 +300,8 @@ function createAttendance({
             if (j.data.results[digits]) continue;
             wa = groups();
             if (!wa) { paused = true; break; }
-            const out = await wa.addOne(j.group_jid, digits);
+            const out = await limited(wa.addOne(j.group_jid, digits), 'add').catch((e) => ({ result: 'failed', error: e.message, transient: true }));
+            log(`[attendance] group job ${j.id}: ${digits.slice(-4).padStart(digits.length, '*')} ${out.result}${out.error ? ` (${out.error})` : ''}`);
             if (out.result === 'failed' && (out.transient || (out.threw && !groups()))) {
               // WhatsApp dropped or is reloading: not the person's fault. Wait a minute and try this person again.
               j.status = 'waiting';
@@ -323,7 +332,7 @@ function createAttendance({
         } catch (e) {
           log(`[attendance] group job ${j.id}: ${e.message}`);
           j.status = 'waiting';
-          j.retry_at = now() + 5 * 60 * 1000;
+          j.retry_at = now() + (e.timedOut ? 60 : 300) * 1000; // a slow WhatsApp is tried again soon
           saveJob(j);
         }
       }
@@ -604,7 +613,10 @@ function createAttendance({
     return true;
   }
 
-  return { handle, remind, eventNotices, runJobs, start, makeLink, openLink };
+  /** True while a group add is open, so heavy WhatsApp reads (the contact sync) can wait. */
+  const busy = () => jobsOpen.all().length > 0;
+
+  return { handle, remind, eventNotices, runJobs, start, makeLink, openLink, busy };
 }
 
 module.exports = { createAttendance, TEAM_ROLES };

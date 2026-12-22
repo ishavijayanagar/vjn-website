@@ -246,3 +246,11 @@ input::placeholder { color: #a89f95; }
 .act-top:disabled { color: inherit; opacity: 1; cursor: default; }
 .fab[aria-disabled="true"] { background: var(--muted); box-shadow: none; opacity: 0.55; }
 .fab[aria-disabled="true"]:active { transform: none; }
+
+/* Connecting: a sliding bar wherever the status shows. Moves with transform only. */
+.wa-prog { position: relative; height: 3px; margin: 0 14px 6px; border-radius: 2px; background: var(--cream-2); overflow: hidden; }
+.wa-prog::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: inherit; background: #c8952f; animation: wa-slide 1.3s var(--ease-in-out, cubic-bezier(0.77, 0, 0.175, 1)) infinite; }
+.act-body > .wa-prog { margin: -6px 0 0; }
+@keyframes wa-slide { from { translate: -100% 0; } to { translate: 250% 0; } }
+.fab { overflow: hidden; }
+.fab[data-wa="connecting"]::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 40%; background: rgba(255, 255, 255, 0.85); animation: wa-slide 1.3s cubic-bezier(0.77, 0, 0.175, 1) infinite; }
