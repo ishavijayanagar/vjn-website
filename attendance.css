@@ -38,9 +38,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 .top h1 { font: 400 1.9rem/1.2 var(--font-display); letter-spacing: -0.01em; text-wrap: balance; }
 .top p { font-size: 0.85rem; color: var(--mid); margin-top: 2px; }
 .back { flex: none; width: 44px; height: 44px; margin-left: -4px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--white); }
-.trash { flex: none; order: 3; margin-left: auto; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--white); color: #b13a19; cursor: pointer; }
+.trash { flex: none; order: 3; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--white); color: #b13a19; cursor: pointer; }
 .trash svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.top-bar:has(#delEvent:not([hidden])) { display: flex; }
+.addvol { order: 2; margin-left: auto; color: #fff; background: var(--primary); border-color: var(--primary); }
+.addvol svg { stroke-width: 2.4; }
+.top-bar:has(#delEvent:not([hidden]), #addVol:not([hidden])) { display: flex; }
 .back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon-btn { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--cream-2); font-size: 1.3rem; }
 /* WhatsApp status: quiet text, colour only in the dot. */

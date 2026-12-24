@@ -320,6 +320,7 @@
     $("back").hidden = !back;
     $("newEvent").hidden = true;
     $("delEvent").hidden = true;
+    $("addVol").hidden = true;
     paintMe();
   }
 
@@ -402,7 +403,7 @@
   }
 
   function rowHtml(v) {
-    var sub = [v.phone ? phoneBtn(v.phone) : "", esc(v.area || ""), esc(v.remarks || "")].filter(Boolean).join(" · ");
+    var sub = [v.phone ? phoneBtn(v.phone) : "", esc(v.area || ""), v.ie ? "IE " + esc(v.ie) : "", esc(v.remarks || "")].filter(Boolean).join(" · ");
     var btn = function (val, label, cls) {
       return '<button type="button" class="' + cls + '" data-mark="' + esc(v.rowId) + '" data-val="' + val + '" aria-pressed="' + (v.attended === val) + '"' + (current.canMark ? "" : " disabled") + ">" + label + "</button>";
     };
@@ -452,6 +453,7 @@
 
   function renderRoster() {
     header(current.title, dateLabel(current), TEAM);
+    $("addVol").hidden = false;
     $("delEvent").hidden = !(TEAM && current.custom && !current.loading && current.volunteers.length === 0);
     var had = document.activeElement && document.activeElement.id === "find";
     if (!$("rows")) {

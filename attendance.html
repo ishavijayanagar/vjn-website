@@ -13,11 +13,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"/>
-  <link rel="stylesheet" href="attendance.css?v=63"/>
+  <link rel="stylesheet" href="attendance.css?v=64"/>
 </head>
 <body>
   <header class="top">
     <div class="top-bar">
+      <button type="button" class="trash addvol" id="addVol" data-nav="add" aria-label="Add volunteer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <button type="button" class="trash" id="delEvent" data-act="del-event" aria-label="Delete this event" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
       <button type="button" class="back" id="back" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
       <span class="sync" id="sync" role="status" hidden></span>
