@@ -171,6 +171,8 @@ input::placeholder { color: #a89f95; }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; } .pw.shake { animation: none; } }
 .cells .cap { grid-column: 1 / -1; font-size: 0.75rem; font-weight: 600; color: var(--mid); }
 
+button.phone { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+button.phone.done { color: var(--yes); text-decoration: none; }
 .num, input[type="tel"] { font-family: 'FedraSansStd-A-medium', var(--font-sans); }
 
 /* Roster. One summary card (progress and the one main action), then a card per person. */

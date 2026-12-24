@@ -394,8 +394,15 @@
     return "";
   }
 
+  /* A full number is a button: tap to copy. A masked one (coordinator link) stays plain text. */
+  function phoneBtn(phone) {
+    var d = digits(phone);
+    if (d.length < 10) return '<span class="num">' + esc(phone) + "</span>";
+    return '<button type="button" class="num phone" data-act="copy" data-text="' + esc(d.slice(-10)) + '" aria-label="Copy ' + esc(d.slice(-10)) + '">' + esc(phone) + "</button>";
+  }
+
   function rowHtml(v) {
-    var sub = [v.phone ? '<span class="num">' + esc(v.phone) + "</span>" : "", esc(v.area || ""), esc(v.remarks || "")].filter(Boolean).join(" · ");
+    var sub = [v.phone ? phoneBtn(v.phone) : "", esc(v.area || ""), esc(v.remarks || "")].filter(Boolean).join(" · ");
     var btn = function (val, label, cls) {
       return '<button type="button" class="' + cls + '" data-mark="' + esc(v.rowId) + '" data-val="' + val + '" aria-pressed="' + (v.attended === val) + '"' + (current.canMark ? "" : " disabled") + ">" + label + "</button>";
     };
@@ -890,7 +897,7 @@
     var when = new Date(e.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
     var meta = [when, e.group, e.who ? "by " + e.who : ""].filter(Boolean).join(" · ");
     var people = e.people.length ? '<ul class="act-people">' + e.people.map(function (p) {
-      return '<li class="' + (p.bad ? "bad" : "") + '"><span>' + esc(p.name || "Unknown") + "<small>" + esc(p.phone) + "</small>" +
+      return '<li class="' + (p.bad ? "bad" : "") + '"><span>' + esc(p.name || "Unknown") + "<small>" + phoneBtn(p.phone) + "</small>" +
         (p.reason ? '<small class="why">' + esc(p.reason) + "</small>" : "") + "</span><em>" + esc(p.outcome) + "</em></li>";
     }).join("") + "</ul>" : "";
     var hand = e.people.filter(function (p) { return p.manual; });
