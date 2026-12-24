@@ -324,6 +324,8 @@
 
   function isDone(p) { return p.total > 0 && p.present + p.absent === p.total; }
 
+  var showOlder = false;
+
   function renderList() {
     header("Attendance", "Isha Place, Vijayanagar", false);
     var list = programs.filter(function (p) {
@@ -332,17 +334,26 @@
       return (tab === "soon" ? 1 : -1) * String(a.startdate).localeCompare(String(b.startdate));
     });
     $("newEvent").hidden = !(TEAM && token);
+    // Past programs: only the last 7 days until "Show older programs" is tapped.
+    var hidden = 0;
+    if (tab !== "soon" && !showOlder) {
+      var cut = new Date(Date.now() + 5.5 * 3600e3 - 7 * 864e5).toISOString().slice(0, 10);
+      var recent = list.filter(function (p) { return String(p.enddate || p.startdate || "9999") >= cut; });
+      hidden = list.length - recent.length;
+      list = recent;
+    }
     $("view").innerHTML = (list.length ? list.map(function (p) {
       var marked = p.present + p.absent;
       return '<article class="card"><button type="button" class="card-share" data-share="' + esc(p.id) + '" aria-label="Share ' + esc(p.title) + ' with its coordinator"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.share + "</svg></button>" +
         '<button type="button" class="card-open" data-open="' + esc(p.id) + '"><h3>' + esc(p.title) + '</h3><p class="meta">' + esc(dateLabel(p)) + "</p>" +
         progress(marked, p.total) + '<p class="meta">' + (p.total ? marked + " of " + p.total + " marked" : "No volunteers yet — tap to add") + "</p></button></article>";
-    }).join("") : '<p class="empty">' + (tab === "todo" ? "All caught up. Nothing to mark." : tab === "soon" ? "No upcoming programs." : "Nothing finished yet.") + "</p>");
+    }).join("") : '<p class="empty">' + (tab === "todo" ? "All caught up. Nothing to mark." : tab === "soon" ? "No upcoming programs." : "Nothing finished yet.") + "</p>") +
+      (hidden ? '<button type="button" class="btn wide" data-act="older">Show older programs (' + hidden + ")</button>" : "");
   }
 
   function eventSheet() {
     var today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-    openSheet("New event", '<p class="lead">For an activity that is not in the programs list. You can add volunteers right after.</p><form id="eventForm" autocomplete="off">' +
+    openSheet("New event", '<form id="eventForm" autocomplete="off">' +
       '<label class="field"><span class="lbl">Event name</span><input name="title" maxlength="120" placeholder="e.g. Sunday seva" required/></label>' +
       '<div class="pair"><label class="field"><span class="lbl">Date</span><input name="date" type="date" value="' + today + '" required/></label>' +
       '<label class="field"><span class="lbl">Timings <i>optional</i></span><input name="timings" maxlength="60" placeholder="6 – 8 am"/></label></div>' +
@@ -1003,6 +1014,7 @@
     if (!el) return;
     var d = el.dataset;
     if (el.id === "scrim" || d.act === "close") closeSheet();
+    else if (d.act === "older") { showOlder = true; renderList(); }
     else if (el.id === "back") history.back();
     else if (d.act === "del-event") {
       if (current && confirm("Delete \"" + current.title + "\"? This cannot be undone.")) {
