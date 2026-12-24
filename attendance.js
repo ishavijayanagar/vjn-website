@@ -320,7 +320,6 @@
     $("back").hidden = !back;
     $("newEvent").hidden = true;
     $("delEvent").hidden = true;
-    $("addVol").hidden = true;
     paintMe();
   }
 
@@ -453,7 +452,6 @@
 
   function renderRoster() {
     header(current.title, dateLabel(current), TEAM);
-    $("addVol").hidden = false;
     $("delEvent").hidden = !(TEAM && current.custom && !current.loading && current.volunteers.length === 0);
     var had = document.activeElement && document.activeElement.id === "find";
     if (!$("rows")) {
