@@ -90,7 +90,7 @@ function createAttendance({
     return map;
   }
 
-  const programs = () => [...ev.needs().items, ...ev.customEvents()];
+  const programs = () => [...ev.needs({ forDesk: true }).items, ...ev.customEvents()];
 
   function findProgram(id) {
     const p = programs().find((x) => x.id === String(id || ''));

@@ -159,8 +159,16 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
     return r ? parse(r) : null;
   }
 
+  function runsToday(p) {
+    const today = stamp().slice(0, 10);
+    const d = (x) => (String(x || '').match(/^\d{4}-\d{2}-\d{2}/) || [''])[0];
+    const start = d(p.startdate || p.date);
+    const end = d(p.enddate) || start;
+    return !!start && start <= today && today <= end;
+  }
+
   /** Every program that asked for volunteers, joined with Nurturing's tracking. */
-  function needs() {
+  function needs(opts) {
     const programs = listings.list('programs', { includeHidden: true }).items;
     const needByEvent = {};
     const volsByEvent = {};
@@ -174,8 +182,10 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
     let unmet = 0;
     let awaitingAttendance = 0;
     for (const p of programs) {
-      if (!yes(p.volunteering_available)) continue;
       const id = String(p.id);
+      const wants = yes(p.volunteering_available);
+      // The attendance desk also lists programs that did not ask for volunteers when they run today or already have people on them.
+      if (!wants && !(opts && opts.forDesk && (runsToday(p) || (volsByEvent[id] || []).length))) continue;
       const needed = parseNeeded(p.volunteers_needed);
       const need = needByEvent[id] || null;
       const vols = (volsByEvent[id] || []).map(view).sort((a, b) => a.name.localeCompare(b.name));
@@ -183,8 +193,8 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
       const handled = !!(need && yes(need.handled));
       const addedCount = vols.length;
       const allAttendanceDone = vols.length > 0 && vols.every((v) => v.attended === 'yes' || v.attended === 'no');
-      if (open && addedCount < needed) unmet++;
-      if (!open && handled && vols.some((v) => v.attended === '')) awaitingAttendance++;
+      if (wants && open && addedCount < needed) unmet++;
+      if (wants && !open && handled && vols.some((v) => v.attended === '')) awaitingAttendance++;
       items.push({
         id, title: p.title || '', date: p.date || p.startdate || '', startdate: p.startdate || '',
         enddate: p.enddate || '', slots: p.slots || [], timings: p.timings || '', status: p.status || '', open, needed,
@@ -316,8 +326,10 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
       row_id: crypto.randomUUID(), kind: 'volunteer', event_id: eventId, event_title: need.event_title || '',
       volunteer_name: name, phone, volunteer_remarks: String((data && data.remarks) || ''), area_of_stay: area,
       ie_completion: ie || ieRaw,
-      added_by: fromForm ? 'google-form' : walkIn ? 'walk-in' : (actor && actor.username) || '', attended: '', in_wa_group: 'no',
+      added_by: fromForm ? 'google-form' : walkIn ? 'walk-in' : (actor && actor.username) || '', in_wa_group: 'no',
       invite_sent: 'no', source, checked_in: walkIn ? 'yes' : 'no', checked_in_at: walkIn ? ((data && data.at) || t) : '', updated_at: t,
+      // Turning up and checking in by QR counts as attending.
+      attended: walkIn ? 'yes' : '', attendance_at: walkIn ? ((data && data.at) || t) : '',
     });
     return { success: true };
   }
@@ -352,7 +364,13 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
       const at = data.at ? String(data.at).slice(0, 19) : t; // `at`: when it really happened (old check-ins being moved in)
       const row = q.vols.all(eventId).map(parse).find((v) => digits(v.phone) === phone);
       if (row) {
-        if (!row.checked_in_at) { row.checked_in = 'yes'; row.checked_in_at = at; row.updated_at = t; write(row); }
+        if (!row.checked_in_at || row.attended !== 'yes') {
+          if (!row.checked_in_at) { row.checked_in = 'yes'; row.checked_in_at = at; }
+          // Self check-in marks them present (an earlier "absent" is corrected: they did turn up).
+          if (row.attended !== 'yes') row.attendance_at = at;
+          row.attended = 'yes';
+          row.updated_at = t; write(row);
+        }
         return { matched: true };
       }
       addVolunteer(null, { eventId, name: data.name, phone, area: data.area, ieCompletion: data.ieCompletion, addedBy: 'walk-in', at });

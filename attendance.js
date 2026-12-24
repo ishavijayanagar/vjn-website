@@ -750,7 +750,7 @@
 
   function qrSheet(id) {
     var p = (current && current.id === id ? current : programs.filter(function (x) { return x.id === id; })[0]) || {};
-    var url = new URL("volunteer-attendance.html?program=" + encodeURIComponent(id), location.href).href;
+    var url = new URL("volunteer-attendance.html?program=" + encodeURIComponent(id) + (String(id).indexOf("custom-") === 0 ? "&title=" + encodeURIComponent(p.title || "") : ""), location.href).href;
     qrCard = null;
     openSheet("Venue QR", '<p class="meta">Volunteers scan this on the day and check themselves in.</p><div id="qrBox"><p class="empty">Making the code…</p></div>');
     call("/attendance/qr", null, { url: url })

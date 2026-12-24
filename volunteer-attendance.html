@@ -129,8 +129,7 @@
     // the desk makes an event for the day when someone checks in.
     const GENERAL = [
       { id: 'general:daily-sadhana', title: 'Daily Sadhana' },
-      { id: 'general:isha-life', title: 'Isha Life' },
-      { id: 'general:others', title: 'Others', other: true }
+      { id: 'general:isha-life', title: 'Isha Life' }
     ];
 
     function renderProgramList() {
@@ -234,7 +233,19 @@
         renderProgramList();
         form.hidden = false;
         // The venue QR code names its program: pick it straight away.
-        const wanted = new URLSearchParams(location.search).get('program');
+        const qs = new URLSearchParams(location.search);
+        const wanted = qs.get('program');
+        // An event the attendance team made is not a listed program: the QR carries its name.
+        if (wanted && /^custom-/.test(wanted) && !Array.from($('attProgram').options).some((o) => o.value === wanted)) {
+          const title = (qs.get('title') || 'This event').slice(0, 120);
+          const og = document.createElement('optgroup');
+          og.label = 'This event';
+          const o = document.createElement('option');
+          o.value = wanted; o.textContent = title;
+          og.appendChild(o);
+          $('attProgram').insertBefore(og, $('attProgram').children[1]);
+          todaysPrograms.push({ id: wanted, title: title });
+        }
         if (wanted && Array.from($('attProgram').options).some((o) => o.value === wanted)) {
           $('attProgram').value = wanted;
           $('attProgram').dispatchEvent(new Event('change'));
