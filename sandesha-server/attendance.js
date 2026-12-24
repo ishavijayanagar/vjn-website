@@ -102,7 +102,7 @@ function createAttendance({
     const present = p.volunteers.filter((v) => v.attended === 'yes').length;
     const absent = p.volunteers.filter((v) => v.attended === 'no').length;
     return {
-      id: p.id, title: p.title, startdate: day(p.startdate), enddate: day(p.enddate), timings: p.timings,
+      id: p.id, custom: !!p.custom, title: p.title, startdate: day(p.startdate), enddate: day(p.enddate), timings: p.timings,
       slots: p.slots, open: p.open, needed: p.needed, total: p.volunteers.length, present, absent,
       canMark: started(p),
     };
@@ -568,6 +568,12 @@ function createAttendance({
       if (!area) throw fail(400, 'Area of stay is required.');
       ev.updateVolunteer({ rowId: data.rowId, area, ieCompletion: data.ieCompletion });
       return { success: true };
+    }
+    if (method === 'POST' && path === 'delete-event') {
+      teamOnly(who);
+      const p = findProgram(id);
+      if (!p.custom) throw fail(400, 'Only events made at the desk can be deleted.');
+      try { return ev.deleteCustomEvent({ eventId: id }); } catch (e) { throw fail(400, e.message); }
     }
     if (method === 'POST' && path === 'event') {
       teamOnly(who);

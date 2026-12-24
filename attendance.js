@@ -314,6 +314,7 @@
     $("subtitle").textContent = sub || "";
     $("back").hidden = !back;
     $("newEvent").hidden = true;
+    $("delEvent").hidden = true;
     paintMe();
   }
 
@@ -418,6 +419,7 @@
 
   function renderRoster() {
     header(current.title, dateLabel(current), TEAM);
+    $("delEvent").hidden = !(TEAM && current.custom && !current.loading && current.volunteers.length === 0);
     var had = document.activeElement && document.activeElement.id === "find";
     if (!$("rows")) {
       $("view").innerHTML = '<section class="sum" id="progress"><p class="sum-count"><b id="sumMarked">0</b> of <span id="sumTotal">0</span> marked</p>' +
@@ -1002,6 +1004,11 @@
     var d = el.dataset;
     if (el.id === "scrim" || d.act === "close") closeSheet();
     else if (el.id === "back") history.back();
+    else if (d.act === "del-event") {
+      if (current && confirm("Delete \"" + current.title + "\"? This cannot be undone.")) {
+        call("/attendance/delete-event", { id: current.id }).then(function () { store.set("att_roster_" + current.id, null); history.back(); }, function (err) { toast(err.message); });
+      }
+    }
     else if (el.id === "me") { fillModal(); $("modal").showModal(); }
     else if (d.act === "close-modal") $("modal").close();
     else if (d.act === "eye") {

@@ -255,6 +255,16 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
     return { success: true, id: eventId };
   }
 
+  /** A desk-made event can be removed only while nobody is on it. */
+  function deleteCustomEvent(data) {
+    const eventId = String((data && data.eventId) || '');
+    const need = needFor(eventId);
+    if (!need || need.custom !== 'yes') throw new Error('Only events made at the desk can be deleted.');
+    if (q.vols.all(eventId).length) throw new Error('This event has volunteers on it, so it cannot be deleted.');
+    q.del.run(need.row_id);
+    return { success: true };
+  }
+
   function saveNeed(actor, data) {
     const eventId = String((data && data.eventId) || '').trim();
     if (!eventId) throw new Error('eventId required.');
@@ -539,7 +549,7 @@ function createEventVolunteers({ db, listings, now = () => Date.now(), onChange 
   }
 
   return {
-    counts, snapshot, needs, customEvents, createEvent, needFor, saveNeed, addVolunteer, checkIn, updateVolunteer, deleteVolunteer, markInGroup,
+    counts, snapshot, needs, customEvents, createEvent, deleteCustomEvent, needFor, saveNeed, addVolunteer, checkIn, updateVolunteer, deleteVolunteer, markInGroup,
     dueAttendanceReminders, markReminded, importRows, setForm, adopt, receiveFormResponses, write, digits, resyncSheet,
   };
 }
