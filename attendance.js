@@ -195,6 +195,11 @@
       current = withPending(data);
       store.set(TEAM ? "att_roster_" + data.id : CACHE, data);
       render();
+      if (pendingGroup === data.id) {
+        pendingGroup = "";
+        if (waNow !== "online") toast("WhatsApp is not connected. Try again once it is back.");
+        else groupSheet();
+      }
     }).catch(function (err) {
       if (!TEAM && err.status === 401) { current = null; store.del(CACHE); $("nav").hidden = true; $("view").innerHTML = '<p class="empty">' + esc(err.message) + "</p>"; return; }
       failed(err);
@@ -324,7 +329,7 @@
 
   function isDone(p) { return p.total > 0 && p.present + p.absent === p.total; }
 
-  var showOlder = false;
+  var showOlder = false, pendingGroup = "";
 
   function renderList() {
     header("Attendance", "Isha Place, Vijayanagar", false);
@@ -344,9 +349,19 @@
     }
     $("view").innerHTML = (list.length ? list.map(function (p) {
       var marked = p.present + p.absent;
+      var grouped = Math.min(p.grouped || 0, marked), toAdd = p.present - (p.grouped || 0);
+      var pct = function (n) { return p.total ? (100 * n / p.total).toFixed(1) + "%" : "0%"; };
+      var line = !p.total ? "No volunteers yet — tap to add" : marked + " of " + p.total + " marked" + (grouped ? " · " + grouped + " in group" : "");
+      var act = "";
+      if (TEAM && p.canMark && p.total) {
+        if (marked < p.total) act = '<button type="button" class="btn card-cta" data-open="' + esc(p.id) + '">Mark attendance</button>';
+        else if (toAdd > 0) act = '<button type="button" class="btn primary card-cta" data-open="' + esc(p.id) + '" data-group="1">Add ' + toAdd + " to WhatsApp group</button>";
+        else if (p.present > 0) act = '<p class="card-ok">✓ All present are in the group</p>';
+      }
       return '<article class="card"><button type="button" class="card-share" data-share="' + esc(p.id) + '" aria-label="Share ' + esc(p.title) + ' with its coordinator"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS.share + "</svg></button>" +
         '<button type="button" class="card-open" data-open="' + esc(p.id) + '"><h3>' + esc(p.title) + '</h3><p class="meta">' + esc(dateLabel(p)) + "</p>" +
-        progress(marked, p.total) + '<p class="meta">' + (p.total ? marked + " of " + p.total + " marked" : "No volunteers yet — tap to add") + "</p></button></article>";
+        '<div class="bar multi" aria-hidden="true"><i class="g" style="width:' + pct(grouped) + '"></i><i class="m" style="width:' + pct(marked - grouped) + '"></i></div>' +
+        '<p class="meta">' + line + "</p></button>" + act + "</article>";
     }).join("") : '<p class="empty">' + (tab === "todo" ? "All caught up. Nothing to mark." : tab === "soon" ? "No upcoming programs." : "Nothing finished yet.") + "</p>") +
       (hidden ? '<button type="button" class="btn wide" data-act="older">Show older programs (' + hidden + ")</button>" : "");
   }
@@ -1029,7 +1044,7 @@
       el.setAttribute("aria-pressed", String(show));
       el.setAttribute("aria-label", show ? "Hide password" : "Show password");
     }
-    else if (d.open) openProgram(d.open);
+    else if (d.open) { if (d.group) pendingGroup = d.open; openProgram(d.open); }
     else if (d.pick) $(d.pick).click();
     else if (d.details) detailsSheet(current.volunteers.filter(function (x) { return x.rowId === d.details; })[0]);
     else if (d.share) shareSheet(programs.filter(function (p) { return p.id === d.share; })[0]);

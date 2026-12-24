@@ -101,9 +101,10 @@ function createAttendance({
   function summary(p) {
     const present = p.volunteers.filter((v) => v.attended === 'yes').length;
     const absent = p.volunteers.filter((v) => v.attended === 'no').length;
+    const grouped = p.volunteers.filter((v) => v.attended === 'yes' && v.inGroup).length;
     return {
       id: p.id, custom: !!p.custom, title: p.title, startdate: day(p.startdate), enddate: day(p.enddate), timings: p.timings,
-      slots: p.slots, open: p.open, needed: p.needed, total: p.volunteers.length, present, absent,
+      slots: p.slots, open: p.open, needed: p.needed, total: p.volunteers.length, present, absent, grouped,
       canMark: started(p),
     };
   }
