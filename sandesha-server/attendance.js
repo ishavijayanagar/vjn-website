@@ -52,6 +52,8 @@ function createAttendance({
   waState = () => 'disconnected',
   readPhoto = null, // AI reading of a photographed list → { rows }
   now = () => Date.now(), log = () => {},
+  ticker = null, // the instance whose timers and group jobs run now; swapped by a hot reload once idle
+  runJobsVia = null, // after a hot reload: the original instance keeps running the group jobs, this one only queues them
 }) {
   const kvGet = db.prepare('SELECT value FROM app_setting WHERE key = ?');
   const kvPut = db.prepare('INSERT INTO app_setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value');
@@ -351,7 +353,7 @@ function createAttendance({
       (j.data.rows[digits] = j.data.rows[digits] || []).push(v.rowId);
     }
     saveJob(j);
-    runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`));
+    (runJobsVia || runJobs)().catch((e) => log(`[attendance] group jobs: ${e.message}`));
     return j;
   }
 
@@ -515,16 +517,17 @@ function createAttendance({
   }
 
   function start(everyMs = 5 * 60 * 1000) {
+    const cur = () => (ticker ? ticker() : { runJobs, remind, eventNotices });
     const tick = () => {
-      eventNotices().catch((e) => log(`[attendance] event notices: ${e.message}`));
-      remind().catch((e) => log(`[attendance] reminder: ${e.message}`));
+      cur().eventNotices().catch((e) => log(`[attendance] event notices: ${e.message}`));
+      cur().remind().catch((e) => log(`[attendance] reminder: ${e.message}`));
     };
     const timer = setInterval(tick, everyMs);
     if (timer.unref) timer.unref();
     // Saved group adds: carry on after a restart, and as soon as WhatsApp is back.
-    const jobs = setInterval(() => { runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`)); }, 20000);
+    const jobs = setInterval(() => { cur().runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`)); }, 20000);
     if (jobs.unref) jobs.unref();
-    runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`));
+    cur().runJobs().catch((e) => log(`[attendance] group jobs: ${e.message}`));
   }
 
   /* ── HTTP ──────────────────────────────────────────────────────── */
@@ -695,7 +698,7 @@ function createAttendance({
   /** True while a group add is open, so heavy WhatsApp reads (the contact sync) can wait. */
   const busy = () => jobsOpen.all().length > 0;
 
-  return { handle, remind, eventNotices, runJobs, start, makeLink, openLink, busy };
+  return { handle, remind, eventNotices, runJobs, start, makeLink, openLink, busy, isRunning: () => running };
 }
 
 module.exports = { createAttendance, TEAM_ROLES };

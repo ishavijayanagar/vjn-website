@@ -3983,12 +3983,78 @@ const vjnAttendance = createAttendance({
   waState: () => waLink.state,
   readPhoto: (d) => vjnVolInterests.previewImage(d), // follows the admin's AI switch
   groups: () => (waLink.state === 'connected' && apiHandlers ? apiHandlers.groupDesk : null),
+  ticker: () => vjnTimers, runJobsVia: () => vjnTimers.runJobs(),
 });
+let vjnTimers = vjnAttendance; // whose timers / group-add jobs run (changes on a hot reload, once no job is mid-run)
 const vjnRoutes = createVjnRoutes({
   users: vjnUsers, promos: vjnPromos, api: vjnApi, readBody: readRequestBody, jsonResponse,
   drainInbox: () => vjnInbox.drain(), receiveRows: (rows) => vjnEv.receiveFormResponses(rows), mirrorStats: () => vjnMirror.stats(), secret: process.env.VJN_AUTH_SECRET || '',
 });
 auth.setLocalVjnVerifier((token) => vjnUsers.verify(token));
+
+/**
+ * Hot reload of the website/desk layer, so a `git pull` does not need a restart (which would
+ * also restart WhatsApp Web). `kill -USR2 <pid>` / `sandesha reload` re-reads these modules and
+ * swaps in fresh handlers. WhatsApp, the timers (mirror, reminders, group-add jobs) and the
+ * database connection are untouched: the timers keep running the code they started with until
+ * the next real restart.
+ */
+const vjnLive = { attendance: vjnAttendance, routes: vjnRoutes };
+function reloadVjn() {
+  const files = ['listings', 'event-volunteers', 'volunteers-data', 'vjn-api', 'vjn-routes', 'attendance', 'volunteers-data', 'site-media']
+    .map((f) => require.resolve('./' + f));
+  const saved = files.map((f) => [f, require.cache[f]]);
+  try {
+    files.forEach((f) => { delete require.cache[f]; });
+    const mCreateListings = require('./listings').createListings;
+    const mCreateEv = require('./event-volunteers').createEventVolunteers;
+    const mCreateData = require('./volunteers-data').createVolunteersData;
+    const mCreateApi = require('./vjn-api').createVjnApi;
+    const mCreateRoutes = require('./vjn-routes').createVjnRoutes;
+    const mCreateAttendance = require('./attendance').createAttendance;
+    let ev = null;
+    const listings = mCreateListings({
+      db: vjnDb, evCounts: () => (ev ? ev.counts() : {}), onChange: (resource, op, key, row) => mirrorChange(resource, op, key, row),
+    });
+    ev = mCreateEv({ db: vjnDb, listings, onChange: mirrorChange });
+    const volunteersData = mCreateData({ db: vjnDb, listings, sheetCall, volInterests: vjnVolInterests });
+    const api = mCreateApi({
+      listings, content: vjnContent, inquiries: vjnInquiries, ev, volInterests: vjnVolInterests, volunteersData, roster: vjnRoster,
+      notify: (audience, payload) => push.notify(audience, payload),
+      audit: (session, action, data) => adminAudit.record(session, action, data),
+      ready: () => !!dataFlag.get(),
+    });
+    const attendance = mCreateAttendance({
+      db: vjnDb, ev, users: vjnUsers, secret: process.env.VJN_AUTH_SECRET || '', readBody: readRequestBody, jsonResponse,
+      qr: QRCode, push, log, activity, gap: () => require('./send-safety').participantGap(),
+      waState: () => waLink.state,
+      readPhoto: (d) => vjnVolInterests.previewImage(d),
+      groups: () => (waLink.state === 'connected' && apiHandlers ? apiHandlers.groupDesk : null),
+      runJobsVia: () => vjnTimers.runJobs(),
+    });
+    const routes = mCreateRoutes({
+      users: vjnUsers, promos: vjnPromos, api, readBody: readRequestBody, jsonResponse,
+      drainInbox: () => vjnInbox.drain(), receiveRows: (rows) => ev.receiveFormResponses(rows), mirrorStats: () => vjnMirror.stats(), secret: process.env.VJN_AUTH_SECRET || '',
+    });
+    vjnLive.attendance = attendance;
+    vjnLive.routes = routes;
+    // The timers and group-add jobs move to the new code too, but only between jobs, so none runs twice.
+    const handOver = () => {
+      if (vjnTimers.isRunning()) { setTimeout(handOver, 15000).unref(); return; }
+      vjnTimers = attendance;
+      log('[reload] group-add jobs and reminders now run the new code');
+    };
+    handOver();
+    log('[reload] website and attendance desk code reloaded (WhatsApp not restarted)');
+    return true;
+  } catch (err) {
+    // Put the old modules back so a bad pull cannot take the desk down.
+    saved.forEach(([f, m]) => { if (m) require.cache[f] = m; else delete require.cache[f]; });
+    log(`[reload] failed, still running the old code: ${err.message}`);
+    return false;
+  }
+}
+process.on('SIGUSR2', () => { reloadVjn(); });
 
 function startSendServer() {
   if (sendServer) return;
@@ -4008,8 +4074,8 @@ function startSendServer() {
       if (serveStaticFile(req, res, parsed)) return;
     }
 
-    if (await vjnAttendance.handle(req, res, parsed)) return;
-    if (await vjnRoutes.handle(req, res, parsed)) return;
+    if (await vjnLive.attendance.handle(req, res, parsed)) return;
+    if (await vjnLive.routes.handle(req, res, parsed)) return;
 
     if (req.method === 'POST' && parsed.pathname === '/auth/login') {
       try {

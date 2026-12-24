@@ -31,3 +31,7 @@ Buttons
 Patterns: sticky header with dark utility bar; hero with dark gradient overlay (white text); 16:9 media cards with uppercase tag, title, excerpt, meta row; event row = tinted date chip + title/location + Register button.
 
 Not yet applied to the attendance desk, which still uses the earlier brown/cream palette, Fedra headings and Open Sans buttons.
+
+# Cache busting (attendance desk)
+
+Phones cache attendance.js/css and have no hard refresh. After changing attendance.js or attendance.css, always run `node scripts/bump-assets.js` before committing: it updates the `?v=` hashes in attendance.html and sw.js and bumps the service-worker cache name. The desk then reloads itself when the new version arrives.

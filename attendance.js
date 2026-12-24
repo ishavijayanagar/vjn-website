@@ -1218,7 +1218,17 @@
 
   /* ── Start ── */
 
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+    // A new version took over: reload so the phone runs it (there is no hard refresh on a phone).
+    // Held back while a form is open or marks are waiting to be sent; the next open picks it up.
+    var hadWorker = !!navigator.serviceWorker.controller, reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (!hadWorker || reloaded) return;
+      if ($("sheet").classList.contains("open") || queue.length) { toast("Updated. Close this and reopen the app to use the new version."); return; }
+      reloaded = true; location.reload();
+    });
+  }
   saveQueue();
   checkWa();
   if (!TEAM) {

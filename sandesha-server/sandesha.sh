@@ -31,7 +31,8 @@ Sandesha — WhatsApp backend
   ${NAME} free-port         Stop whatever is using port 42620 (start does this automatically)
   ${NAME} start             Start it (and make sure the public URL is on)
   ${NAME} stop              Stop it gracefully (keeps the WhatsApp login)
-  ${NAME} restart           Stop, then start (use after pulling new code)
+  ${NAME} reload            Pick up new website/desk code WITHOUT restarting WhatsApp (after a pull)
+  ${NAME} restart           Stop, then start (needed for listen.js or new packages)
   ${NAME} status            Running? WhatsApp connected? public URL? starts on boot?
   ${NAME} logs              Follow the output (pairing code / QR appear here)
   ${NAME} reset-whatsapp    Forget the WhatsApp login and link a new phone  [-y to skip the prompt]
@@ -443,7 +444,7 @@ do_update() {
   say "Updated $(git rev-parse --short "$old") -> $(git rev-parse --short "$new")."
 
   # Everything that changed in the repo, and the part of it that lives in this folder.
-  local all here backend=false deps=false
+  local all here backend=false deps=false hot=true
   all="$(git diff --name-only "$old" "$new")"
   here="$(git diff --name-only --relative "$old" "$new" -- .)"
   while IFS= read -r f; do
@@ -451,7 +452,9 @@ do_update() {
     case "$f" in
       package.json|package-lock.json) deps=true; backend=true ;;
       docs/*|tests/*|*.md|*.txt|.gitignore|.env.example|backups/*) ;;
-      *) backend=true ;;
+      # These are re-read by 'reload' without restarting WhatsApp (see reloadVjn in listen.js).
+      attendance.js|event-volunteers.js|listings.js|volunteers-data.js|vjn-api.js|vjn-routes.js|site-media.js) backend=true ;;
+      *) backend=true; hot=false ;;
     esac
   done <<<"$here"
 
@@ -461,9 +464,14 @@ do_update() {
   fi
   if $backend; then
     if [[ -n "$(running_pid)" ]]; then
-      say "Backend code changed — restarting."
-      do_stop
-      do_start
+      if $hot && ! $deps; then
+        say "Website/desk code changed — reloading it without restarting WhatsApp."
+        do_reload
+      else
+        say "Backend code changed — restarting."
+        do_stop
+        do_start
+      fi
     else
       say "Backend code changed. Sandesha is not running — start it with '${NAME} start'."
     fi
@@ -474,6 +482,16 @@ do_update() {
   grep -qv "^sandesha-server/" <<<"$all" && say "(Website files changed too — those are served by GitHub Pages; nothing to do on the Pi.)"
   grep -q "^sandesha-server/sandesha.sh$" <<<"$all" && say "(This script itself was updated.)"
   return 0
+}
+
+# Re-read the website/desk code (attendance, volunteers, API routes) in the running backend.
+# WhatsApp Web is not touched. Anything else (listen.js, new packages) still needs 'restart'.
+do_reload() {
+  local pid; pid="$(running_pid)"
+  [[ -n "$pid" ]] || die "Sandesha is not running."
+  if ! kill -USR2 "$pid" 2>/dev/null; then sudo kill -USR2 "$pid" || die "could not signal the backend."; fi
+  sleep 1
+  say "Reload sent. Check with '${NAME} logs' for: [reload] ... reloaded (WhatsApp not restarted)"
 }
 
 do_db() {
@@ -573,6 +591,7 @@ WantedBy=multi-user.target"
 case "${1:-help}" in
   start)            do_start ;;
   stop)             do_stop ;;
+  reload)           do_reload ;;
   restart)          do_stop; do_start ;;
   status)           do_status ;;
   logs)             do_logs ;;
