@@ -861,17 +861,43 @@ function linkAttendanceSheet() {
 }
 
 /**
- * Makes an attendance tab easy to read: Present green, Absent red, group status green/red, and a small
- * count block to the right of the table. Safe to run again (it replaces the rules and the block).
+ * Makes an attendance tab easy to read: Present green, Absent red, group status green/red, and one line of
+ * counts in the header row to the right of the table (row 1 is frozen, so it is always in view and never in
+ * the way of the data rows). Safe to run again: it replaces the rules and the counts, clears the old count
+ * block that used to sit in rows 2-5, and removes the blank rows that block left at the top of the table.
  */
 function formatAttendanceTab_(sheet) {
-  const headers = sheetHeadersLower_(sheet);
+  // The table is exactly these columns (+ the hidden id). Anything to the right of it is ours to rewrite: earlier
+  // versions left count blocks there, and measuring the sheet's last column made every run move the counts further right.
+  const TABLE = ATTENDANCE_HEADERS.length + 1;
+  const headers = sheetHeadersLower_(sheet).slice(0, TABLE);
   const col = function (name) { return headers.indexOf(name) + 1; };
   const letter = function (c) { return sheet.getRange(1, c).getA1Notation().replace(/\d+/g, ""); };
   const attended = col("attended"), group = col("whatsapp group"), name = col("name");
   if (!attended || !group || !name) return;
   sheet.setFrozenRows(1);
+  const width = TABLE;
+  // Clear everything right of the table (old count blocks), then the blank rows they pushed the data below.
+  const extra = sheet.getMaxColumns() - width;
+  if (extra > 0) sheet.getRange(1, width + 1, sheet.getMaxRows(), extra).clear();
+  const last = sheet.getLastRow();
+  if (last > 1) {
+    const vals = sheet.getRange(2, 1, last - 1, width).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      if (vals[i].every(function (c) { return String(c).trim() === ""; })) sheet.deleteRow(i + 2);
+    }
+  }
   const rows = Math.max(sheet.getMaxRows() - 1, 1);
+  // Header: soft sand with dark text and a vermilion rule under it, wrapped so no label is cut off, in the site's body font.
+  const FONT = "Plus Jakarta Sans";
+  sheet.getRange(1, 1, 1, width).setBackground("#E4DED4").setFontColor("#28231E").setFontFamily(FONT).setFontWeight("bold").setFontSize(10)
+    .setHorizontalAlignment("left").setVerticalAlignment("middle").setWrap(true)
+    .setBorder(null, null, true, null, null, null, "#CF4520", SpreadsheetApp.BorderStyle.SOLID_THICK);
+  sheet.setRowHeight(1, 38);
+  sheet.getRange(2, 1, rows, width).setFontFamily(FONT).setFontColor("#28231E").setFontSize(10).setVerticalAlignment("middle");
+  const WIDTHS = { "event date": 95, "event name": 200, "name": 170, "phone": 120, "area": 140, "ie completion": 115, "attended": 90,
+    "attendance time": 150, "remarks": 190, "added by": 105, "source": 100, "checked in": 90, "whatsapp group": 170, "updated": 150 };
+  headers.forEach(function (h, i) { if (WIDTHS[h]) sheet.setColumnWidth(i + 1, WIDTHS[h]); });
   const rule = function (c, how, text, bg, fg) {
     const r = SpreadsheetApp.newConditionalFormatRule().setRanges([sheet.getRange(2, c, rows, 1)]);
     (how === "equal" ? r.whenTextEqualTo(text) : r.whenTextStartsWith(text)).setBackground(bg).setFontColor(fg);
@@ -883,18 +909,16 @@ function formatAttendanceTab_(sheet) {
     rule(group, "starts", "Not added", "#f7e7e4", "#a83a2c"),
     rule(group, "starts", "Added", "#e6f2ea", "#2f7d4a"),
   ]);
-  const at = headers.length + 2;
   const a = letter(attended), n = letter(name);
-  const v = letter(at + 1);
-  sheet.getRange(1, at, 5, 2).setValues([
-    ["Summary", ""],
-    ["Total", "=COUNTA(" + n + "2:" + n + ")"],
-    ["Present", "=COUNTIF(" + a + "2:" + a + ',"Present")'],
-    ["Absent", "=COUNTIF(" + a + "2:" + a + ',"Absent")'],
-    ["Not marked", "=" + v + "2-" + v + "3-" + v + "4"],
-  ]);
-  sheet.getRange(1, at, 1, 2).setFontWeight("bold").setBackground("#c8a96e");
-  sheet.getRange(2, at, 4, 1).setFontWeight("bold");
+  const total = "COUNTA(" + n + "2:" + n + ")";
+  const present = "COUNTIF(" + a + "2:" + a + ',"Present")';
+  const absent = "COUNTIF(" + a + "2:" + a + ',"Absent")';
+  // One cell in the header row, so nothing sits in the data rows.
+  sheet.getRange(1, width + 2).setFormula(
+    '="Total "&' + total + '&"   ·   Present "&' + present + '&"   ·   Absent "&' + absent + '&"   ·   Not marked "&(' + total + "-" + present + "-" + absent + ")"
+  ).setFontFamily(FONT).setFontWeight("bold").setFontSize(10).setBackground("#F6F3EE").setFontColor("#CF4520").setVerticalAlignment("middle").setWrap(false);
+  sheet.setColumnWidth(width + 1, 24);
+  try { updateDashboardMonths_(sheet.getParent()); } catch (err) { /* no dashboard yet */ }
 }
 
 /** Run once from the editor to give the attendance tabs that already exist the same look. */
@@ -904,6 +928,153 @@ function formatAttendanceTabs() {
   book.getSheets().forEach(function (sheet) {
     if (/^[A-Z][a-z]{2} \d{4}$/.test(sheet.getName())) formatAttendanceTab_(sheet);
   });
+}
+
+
+/* ── Attendance dashboard ───────────────────────────────────────────────────────
+ * A "Dashboard" tab in the attendance spreadsheet: pick a month, event, status or search by name / phone / area and
+ * see the counts and the matching volunteers. It only READS the monthly tabs, so the Pi's mirror is untouched.
+ * Same colours as the attendance desk (vermilion, sand, cream, ink; green for present, red for absent).
+ * Run buildAttendanceDashboard once from the editor; it also shows an "Attendance" menu with Refresh.
+ */
+const DASH_SHEET_ = "Dashboard";
+const DASH_ = { ink: "#28231E", mid: "#5A534C", muted: "#847B72", cream: "#F6F3EE", sand: "#E4DED4", line: "#D8D0C5", white: "#FFFFFF",
+  primary: "#CF4520", tint: "#FBECE7", yes: "#2F7D4A", yesBg: "#E6F2EA", no: "#A83A2C", noBg: "#F7E7E4", font: "Plus Jakarta Sans" };
+
+function attendanceBook_() {
+  const id = PropertiesService.getScriptProperties().getProperty(ATTENDANCE_SHEET_ID_PROP);
+  return id ? SpreadsheetApp.openById(id) : ss_();
+}
+
+/** Month tabs ("Dec 2026"), newest first. */
+function attendanceMonthTabs_(book) {
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return book.getSheets().map(function (s) { return s.getName(); })
+    .filter(function (n) { return /^[A-Z][a-z]{2} \d{4}$/.test(n) && names.indexOf(n.slice(0, 3)) >= 0; })
+    .sort(function (a, b) {
+      const k = function (n) { return parseInt(n.slice(4), 10) * 12 + names.indexOf(n.slice(0, 3)); };
+      return k(b) - k(a);
+    });
+}
+
+function buildAttendanceDashboard() {
+  const book = attendanceBook_();
+  const months = attendanceMonthTabs_(book);
+  if (!months.length) throw new Error("No month tabs like \"Dec 2026\" yet.");
+  let sh = book.getSheetByName(DASH_SHEET_);
+  if (sh) sh.clear(); else sh = book.insertSheet(DASH_SHEET_, 0);
+  sh.clearConditionalFormatRules();
+  sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart().clearDataValidations();
+  book.setActiveSheet(sh);
+  book.moveActiveSheet(1);
+  sh.setHiddenGridlines(true);
+  sh.setTabColor(DASH_.primary);
+  const widths = [150, 110, 130, 100, 190, 100, 130, 150];
+  widths.forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  sh.setColumnWidth(9, 24);
+  const F = DASH_.font;
+  sh.getRange("A1:H60").setFontFamily(F).setFontColor(DASH_.ink).setFontSize(10).setVerticalAlignment("middle");
+
+  // Header band
+  sh.getRange("A1:H3").setBackground(DASH_.cream);
+  sh.getRange("A1").setValue("VOLUNTEER ATTENDANCE").setFontSize(9).setFontWeight("bold").setFontColor(DASH_.primary);
+  sh.getRange("A2").setValue("Attendance").setFontFamily("Cormorant Garamond").setFontSize(26).setFontWeight("bold");
+  sh.getRange("A3").setValue("Isha Place, Vijayanagar").setFontColor(DASH_.muted);
+  sh.setRowHeight(1, 26); sh.setRowHeight(2, 40); sh.setRowHeight(3, 24); sh.setRowHeight(4, 14);
+
+  // Filters: labels on row 5, inputs on row 6
+  const filters = [["A", "B", "MONTH"], ["C", "D", "EVENT"], ["E", "F", "STATUS"], ["G", "H", "SEARCH NAME, PHONE OR AREA"]];
+  filters.forEach(function (f) {
+    sh.getRange(f[0] + "5:" + f[1] + "5").merge().setValue(f[2]).setFontSize(8).setFontWeight("bold").setFontColor(DASH_.muted).setVerticalAlignment("bottom");
+    sh.getRange(f[0] + "6:" + f[1] + "6").merge().setBackground(DASH_.white).setFontWeight("bold").setHorizontalAlignment("left")
+      .setBorder(true, true, true, true, null, null, DASH_.line, SpreadsheetApp.BorderStyle.SOLID);
+  });
+  sh.setRowHeight(5, 22); sh.setRowHeight(6, 34); sh.setRowHeight(7, 16);
+  // Plain text first: otherwise Sheets turns "Dec 2026" into a date and INDIRECT can't find the tab.
+  sh.getRange("A6").setNumberFormat("@").setValue(months[0]);
+  sh.getRange("C6").setValue("All events");
+  sh.getRange("E6").setValue("All");
+  sh.getRange("G6").setValue("").setFontWeight("normal");
+  sh.getRange("A6").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(months, true).setAllowInvalid(false).build());
+  sh.getRange("E6").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["All", "Present", "Absent", "Not marked"], true).setAllowInvalid(false).build());
+
+  // Helper list of this month's events (hidden columns)
+  const rng = function (col) { return "INDIRECT(\"'\"&$A$6&\"'!" + col + "2:" + col + "2000\")"; };
+  sh.getRange("K1").setFormula('={"All events"; IFERROR(UNIQUE(FILTER(' + rng("B") + ", " + rng("B") + '<>"")),"")}');
+  sh.getRange("C6").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(sh.getRange("K1:K80"), true).setAllowInvalid(true).build());
+  sh.hideColumns(10, 2);
+
+  // Cards (rows 8-9)
+  const match = '(((' + "$C$6" + '="All events")+(' + rng("B") + "=$C$6))>0)";
+  const base = "(" + rng("C") + '<>"")*' + match;
+  const count = function (extra) { return "=IFERROR(SUMPRODUCT(" + base + (extra || "") + "),0)"; };
+  const cards = [
+    { cols: ["A", "B"], label: "TOTAL", f: count(""), bg: DASH_.white, fg: DASH_.ink },
+    { cols: ["C", "D"], label: "PRESENT", f: count("*(" + rng("G") + '="Present")'), bg: DASH_.yesBg, fg: DASH_.yes },
+    { cols: ["E", "F"], label: "ABSENT", f: count("*(" + rng("G") + '="Absent")'), bg: DASH_.noBg, fg: DASH_.no },
+    { cols: ["G", "H"], label: "NOT MARKED", f: "=IFERROR(A9-C9-E9,0)", bg: DASH_.tint, fg: DASH_.primary },
+  ];
+  cards.forEach(function (c) {
+    const label = sh.getRange(c.cols[0] + "8:" + c.cols[1] + "8").merge();
+    label.setValue(c.label).setFontSize(8).setFontWeight("bold").setFontColor(c.fg).setBackground(c.bg).setHorizontalAlignment("left").setVerticalAlignment("bottom");
+    const val = sh.getRange(c.cols[0] + "9:" + c.cols[1] + "9").merge();
+    val.setFormula(c.f).setFontSize(30).setFontWeight("bold").setFontColor(c.fg).setBackground(c.bg).setHorizontalAlignment("left").setVerticalAlignment("middle");
+    sh.getRange(c.cols[0] + "8:" + c.cols[1] + "9").setBorder(true, true, true, true, null, null, DASH_.white, SpreadsheetApp.BorderStyle.SOLID_THICK);
+  });
+  sh.getRange("A8:H9").setBorder(null, null, true, null, null, null, DASH_.line, SpreadsheetApp.BorderStyle.SOLID);
+  sh.setRowHeight(8, 26); sh.setRowHeight(9, 58); sh.setRowHeight(10, 18);
+
+  // Table
+  const head = ["Name", "Phone", "Area", "IE Completion", "Event", "Attended", "Time", "WhatsApp Group"];
+  sh.getRange("A11:H11").setValues([head]).setBackground(DASH_.sand).setFontWeight("bold").setHorizontalAlignment("left")
+    .setBorder(null, null, true, null, null, null, DASH_.primary, SpreadsheetApp.BorderStyle.SOLID_THICK);
+  sh.setRowHeight(11, 34);
+  // One FILTER with the conditions inside it, so every range is the same size. No helper column, no LET / CHOOSECOLS.
+  const cond = '(' + rng("C") + '<>"")*((($C$6="All events")+(' + rng("B") + '=$C$6))>0)*' +
+    '((($E$6="All")+(($E$6="Not marked")*(' + rng("G") + '=""))+(' + rng("G") + '=$E$6))>0)*' +
+    '((($G$6="")+ISNUMBER(SEARCH($G$6,' + rng("C") + '&" "&' + rng("D") + '&" "&' + rng("E") + ')))>0)';
+  const cols = ["C", "D", "E", "F", "B", "G", "H", "M"].map(rng).join(",");
+  sh.getRange("A12").setFormula('=IFERROR(FILTER({' + cols + '},' + cond + '=1),"No volunteers match.")');
+  sh.getRange("A12:H1000").setFontFamily(F).setFontSize(10).setVerticalAlignment("middle");
+  sh.getRange("B12:B1000").setNumberFormat("@");
+  sh.getRange("D12:D1000").setNumberFormat("@");
+  sh.setFrozenRows(0);
+
+  const cf = function (range, build) { return build(SpreadsheetApp.newConditionalFormatRule().setRanges([sh.getRange(range)])).build(); };
+  sh.setConditionalFormatRules([
+    cf("F12:F1000", function (r) { return r.whenTextEqualTo("Present").setBackground(DASH_.yesBg).setFontColor(DASH_.yes).setBold(true); }),
+    cf("F12:F1000", function (r) { return r.whenTextEqualTo("Absent").setBackground(DASH_.noBg).setFontColor(DASH_.no).setBold(true); }),
+    cf("H12:H1000", function (r) { return r.whenTextStartsWith("Not added").setBackground(DASH_.noBg).setFontColor(DASH_.no); }),
+    cf("H12:H1000", function (r) { return r.whenTextStartsWith("Added").setBackground(DASH_.yesBg).setFontColor(DASH_.yes); }),
+    cf("A12:H1000", function (r) { return r.whenFormulaSatisfied("=AND($A12<>\"\",ISEVEN(ROW()))").setBackground(DASH_.cream); }),
+  ]);
+  SpreadsheetApp.flush();
+}
+
+/** Keeps the Dashboard's month list current when a new month tab appears. */
+function updateDashboardMonths_(book) {
+  const sh = book.getSheetByName(DASH_SHEET_);
+  if (!sh) return;
+  const months = attendanceMonthTabs_(book);
+  if (!months.length) return;
+  sh.getRange("A6").setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(months, true).setAllowInvalid(false).build());
+}
+
+/** Picking another month starts again from "All events". */
+function onEdit(e) {
+  try {
+    const sh = e && e.range && e.range.getSheet();
+    if (sh && sh.getName() === DASH_SHEET_ && e.range.getA1Notation() === "A6") sh.getRange("C6").setValue("All events");
+  } catch (err) { /* a simple trigger must never fail loudly */ }
+}
+
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi().createMenu("Attendance")
+      .addItem("Refresh dashboard", "buildAttendanceDashboard")
+      .addItem("Tidy month tabs", "formatAttendanceTabs")
+      .addToUi();
+  } catch (err) { /* not a spreadsheet-bound script */ }
 }
 
 /** Links the Google Sheet that holds the monthly volunteering-interest tabs. */
@@ -967,6 +1138,8 @@ function setTextColumns_(sheet, headers) {
 function mirrorRows_(t, sheetName, ops, book) {
   const sheet = book ? ensureTabIn_(book, sheetName, t.headers, t.format) : (ensureSheet_(sheetName, t.headers), ss_().getSheetByName(sheetName));
   const headers = sheetHeadersLower_(sheet);
+  // The attendance tab has a count line to the right of the table: never treat it as a column.
+  if (t.format) headers.length = Math.min(headers.length, t.headers.length);
   if (book) setTextColumns_(sheet, headers);
   const keyIx = headers.indexOf(t.key);
   if (keyIx < 0) throw new Error(sheetName + " has no " + t.key + " column.");
@@ -977,6 +1150,9 @@ function mirrorRows_(t, sheetName, ops, book) {
     const k = String(r[0]).trim();
     if (k) rowOf[k] = i + 2;
   });
+  // New rows go straight under the last row that has a key, whatever else sits in the sheet (appendRow would land below any stray cell).
+  let nextRow = 2;
+  keys.forEach(function (r, i) { if (String(r[0]).trim()) nextRow = i + 3; });
   const removals = [];
   ops.forEach(function (op) {
     const key = String(op.key);
@@ -996,8 +1172,9 @@ function mirrorRows_(t, sheetName, ops, book) {
     if (at) {
       sheet.getRange(at, 1, 1, headers.length).setValues([values]);
     } else {
-      sheet.appendRow(values);
-      rowOf[key] = sheet.getLastRow();
+      sheet.getRange(nextRow, 1, 1, headers.length).setValues([values]);
+      rowOf[key] = nextRow;
+      nextRow++;
     }
   });
   removals
