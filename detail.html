@@ -17,6 +17,22 @@
   <link rel="preconnect" href="https://static.sadhguru.org" crossorigin/>
   <link rel="preload" href="https://static.sadhguru.org/assets/fonts/WF-028154-009464-000050.woff" as="font" type="font/woff" crossorigin/>
   <link rel="stylesheet" href="style.css?v=split-1"/>
+  <style>
+    .acc-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+    .acc-toggle:disabled { cursor: default; }
+    .acc-toggle svg { flex: none; width: 20px; height: 20px; transition: rotate 250ms cubic-bezier(0.77, 0, 0.175, 1); }
+    .acc-toggle:disabled svg { display: none; }
+    .acc-toggle[aria-expanded="true"] svg { rotate: 180deg; }
+    .is-accordion h3 { margin: 0; }
+    .is-accordion .form-subtitle { display: none; }
+    .is-accordion .acc { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 250ms cubic-bezier(0.77, 0, 0.175, 1); }
+    .is-accordion .acc > div { min-height: 0; overflow: hidden; padding-inline: 4px; margin-inline: -4px; }
+    .is-accordion h3:has([aria-expanded="true"]) ~ .acc { grid-template-rows: 1fr; }
+    .is-accordion h3:has([aria-expanded="true"]) ~ .acc > div { padding-top: 16px; }
+    @media (prefers-reduced-motion: reduce) { .acc, .acc-toggle svg { transition: none !important; } }
+  </style>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"/>
+  <link rel="stylesheet" href="site-footer.css?v=1"/>
 </head>
 <body class="detail-page" data-wait-load="1">
 
@@ -67,7 +83,8 @@
         <div class="detail-sidebar">
           <!-- Contact Form -->
           <div class="contact-form-card">
-            <h3>Express Interest</h3>
+            <h3><button type="button" class="acc-toggle" id="interestToggle" aria-expanded="true" aria-controls="interestBody">Express Interest<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button></h3>
+            <div class="acc" id="interestBody"><div>
             <p class="form-subtitle">Leave your details and we'll reach out on WhatsApp.</p>
 
             <div class="form-error" id="formError">Something went wrong. Please try again.</div>
@@ -95,6 +112,7 @@
               <h4>Thank you!</h4>
               <p>We've received your interest and will get in touch with you shortly.</p>
             </div>
+            </div></div>
           </div>
         </div>
 
@@ -259,6 +277,23 @@
     if (itemType !== 'program') {
       IEGate.mount(document.getElementById('fieldIeGate'), { submitBtn: document.getElementById('submitBtn') });
     }
+
+    // On a program the interest form starts closed. Volunteering keeps it open.
+    (function initInterestAccordion() {
+      const toggle = document.getElementById('interestToggle');
+      const body = document.getElementById('interestBody');
+      if (itemType !== 'program') {
+        toggle.disabled = true;
+        return;
+      }
+      const set = (open) => {
+        toggle.setAttribute('aria-expanded', String(open));
+        body.inert = !open;
+      };
+      set(false);
+      toggle.closest('.contact-form-card').classList.add('is-accordion');
+      toggle.addEventListener('click', () => set(toggle.getAttribute('aria-expanded') !== 'true'));
+    })();
 
     let currentItem = null;
 

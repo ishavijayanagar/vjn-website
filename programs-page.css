@@ -1,0 +1,76 @@
+/* Public Programs page, styled like the attendance desk (attendance.css). */
+body.programs-page {
+  --pp-primary: #cf4520; --pp-hover: #b13a19; --pp-tint: #fbece7;
+  --pp-ink: #28231e; --pp-mid: #5a534c; --pp-muted: #847b72; --pp-border: #d8d0c5; --pp-cream: #f6f3ee; --pp-sand: #e4ded4;
+  --pp-display: 'FedraSansStd-A-medium', 'Plus Jakarta Sans', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--pp-cream); color: var(--pp-ink); font-family: var(--font-sans);
+}
+body.programs-page :is(.programs-hero, .programs-browse, .listings-section) .container { box-sizing: border-box; max-width: 560px; padding-inline: 16px; }
+
+/* Header: large title, left aligned. */
+body.programs-page .programs-hero { background: var(--pp-cream); padding: calc(var(--nav-offset) + 16px) 0 12px; text-align: left; }
+body.programs-page .programs-hero::after { display: none; }
+body.programs-page .programs-hero .programs-hero-inner { display: flex; flex-direction: column-reverse; align-items: flex-start; }
+body.programs-page .programs-hero h1 { margin: 0; color: var(--pp-ink); font: 400 1.9rem/1.2 var(--pp-display); letter-spacing: -0.01em; }
+body.programs-page .programs-hero .section-label { margin: 2px 0 0; color: var(--pp-mid); font: 400 0.85rem/1.5 var(--font-sans); letter-spacing: 0; text-transform: none; }
+
+/* Search and filters. */
+body.programs-page .programs-browse { background: var(--pp-cream); border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.programs-page .programs-browse-inner { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-block: 8px; }
+body.programs-page .search-field-wrap { max-width: none; width: 100%; margin: 0; }
+body.programs-page .search-input { box-sizing: border-box; height: 48px; min-height: 48px; border: 1px solid var(--pp-border); border-radius: 9999px; background: #fff; color: var(--pp-ink); font: 16px var(--font-sans); }
+body.programs-page .search-input:focus { outline: 0; border-color: var(--pp-primary); box-shadow: 0 0 0 3px rgba(207, 69, 32, 0.18); }
+body.programs-page .search-field-icon { color: var(--pp-muted); }
+body.programs-page .search-field-wrap:focus-within .search-field-icon { color: var(--pp-primary); }
+body.programs-page .filter-pills-rail { margin: 0; padding: 0; }
+body.programs-page .filter-pills-rail .filter-pills { justify-content: flex-start; margin: 0; padding: 0; gap: 6px; }
+body.programs-page .filter-pill { min-height: 40px; padding: 0 16px; border: 1px solid var(--pp-border); border-radius: 9999px; background: #fff; color: var(--pp-mid); font: 600 0.8rem/1 var(--font-sans); }
+body.programs-page .filter-pill.active { background: var(--pp-ink); border-color: var(--pp-ink); color: #fff; }
+body.programs-page .filter-pill-count { color: var(--pp-muted); }
+
+/* List: one column of white cards. */
+body.programs-page .listings-section { background: var(--pp-cream); padding: 4px 0 56px; }
+body.programs-page .listings-grid { grid-template-columns: 1fr; gap: 12px; }
+body.programs-page .program-card { border: 1px solid var(--pp-border); border-radius: 8px; box-shadow: 0 4px 20px rgba(40, 35, 30, 0.06); }
+body.programs-page .program-card:hover { transform: none; border-color: var(--pp-border); box-shadow: 0 4px 20px rgba(40, 35, 30, 0.06); }
+@media (hover: hover) and (pointer: fine) {
+  body.programs-page .program-card:hover { transform: none; border-color: var(--pp-primary); box-shadow: 0 10px 28px rgba(40, 35, 30, 0.12); }
+}
+body.programs-page .program-card-body { gap: 12px; padding: 14px; }
+body.programs-page .program-card-head { gap: 12px; }
+.pp-date { flex: none; width: 52px; padding: 7px 0; border-radius: 8px; background: var(--pp-tint); color: var(--pp-hover); text-align: center; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pp-date b { display: block; font: 400 1.5rem/1.1 var(--pp-display); letter-spacing: 0; }
+/* Tapping the flyer opens the details page: the title link covers the whole card. */
+.pp-flyer { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; background: var(--pp-sand); border-bottom: 1px solid var(--pp-border); }
+body.programs-page .program-card-title { color: var(--pp-ink); font: 700 1.05rem/1.35 var(--font-sans); }
+.pp-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pp-tag { padding: 3px 10px; border-radius: 99px; background: var(--pp-sand); color: var(--pp-mid); font-size: 0.72rem; font-weight: 700; }
+.pp-tag.when { background: var(--pp-tint); color: var(--pp-hover); }
+.pp-tag.free { background: #e6f2ea; color: #2f7d4a; }
+body.programs-page .program-card-share { position: relative; z-index: 2; flex: none; width: 44px; height: 44px; margin: -6px -6px 0 0; border: 0; border-radius: 50%; background: none; color: var(--pp-mid); }
+body.programs-page .program-card-meta { gap: 6px; padding: 0; border: 0; }
+body.programs-page .program-card-meta-item svg { color: var(--pp-primary); }
+body.programs-page .program-card-meta-item span { color: var(--pp-mid); font-size: 0.82rem; }
+body.programs-page .program-card-actions { gap: 8px; padding: 0; }
+body.programs-page .program-card-register-btn { flex: 1; border: 1.5px solid var(--pp-primary); border-radius: 4px; background: var(--pp-primary); color: #fff; font: 600 0.875rem var(--font-sans); letter-spacing: 0.02em; }
+body.programs-page .program-card-register-btn:hover { background: var(--pp-hover); border-color: var(--pp-hover); color: #fff; }
+body.programs-page .program-card-more { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border: 1.5px solid var(--pp-border); border-radius: 4px; background: #fff; color: var(--pp-ink); font-size: 0.875rem; font-weight: 600; text-decoration: none; }
+body.programs-page .program-skeleton { border: 1px solid var(--pp-border); border-radius: 8px; background: #fff; }
+
+/* Empty state and the "notify me" form. */
+body.programs-page .state-box { border: 1.5px dashed var(--pp-border); border-radius: 8px; background: none; }
+body.programs-page .state-box .btn, body.programs-page .modal .submit-btn { border: 1.5px solid var(--pp-primary); border-radius: 4px; background: var(--pp-primary); color: #fff; font: 600 0.875rem var(--font-sans); }
+body.programs-page .modal-overlay { align-items: flex-end; padding: 0; }
+body.programs-page .modal { box-sizing: border-box; width: 100%; max-width: 560px; max-height: 92dvh; margin: 0 auto; border-radius: 22px 22px 0 0; background: var(--pp-cream); }
+body.programs-page .modal h3 { font: 400 1.6rem/1.2 var(--pp-display); }
+body.programs-page .modal .form-group :is(input, select) { box-sizing: border-box; min-height: 48px; border: 1px solid var(--pp-border); border-radius: 8px; background: #fff; font: 16px var(--font-sans); }
+body.programs-page .filter-pill.active .filter-pill-count { color: #fff; opacity: 0.75; }
+body.programs-page .modal .form-group label { color: var(--pp-ink); font: 700 0.8rem var(--font-sans); letter-spacing: 0.04em; text-transform: none; }
+body.programs-page .modal .submit-btn { text-transform: none; }
+body.programs-page .search-field-wrap { flex: none; height: 48px; }
+
+
+/* Larger button text. */
+html body.programs-page :is(.program-card-register-btn, .program-card-more, .state-box .btn, .modal .submit-btn) { font-size: 1rem; }
+html body.programs-page .filter-pill { font-size: 0.9rem; }

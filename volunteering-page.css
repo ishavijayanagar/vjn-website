@@ -1,0 +1,122 @@
+/* Public Volunteering page, styled like the attendance desk (same look as programs-page.css). */
+html body.volunteering-page {
+  --vp-primary: #cf4520; --vp-hover: #b13a19; --vp-tint: #fbece7;
+  --vp-ink: #28231e; --vp-mid: #5a534c; --vp-muted: #847b72; --vp-border: #d8d0c5; --vp-cream: #f6f3ee; --vp-sand: #e4ded4;
+  --vp-display: 'FedraSansStd-A-medium', 'Plus Jakarta Sans', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif: var(--font-sans);
+  background: var(--vp-cream); color: var(--vp-ink); font-family: var(--font-sans);
+}
+html body.volunteering-page :is(main, section, header.vol-hero, .modal-overlay, .quiz-overlay) :is(p, h4, button, input, select, textarea, label, span, a, li) { font-family: var(--font-sans); letter-spacing: 0; text-transform: none; }
+html body.volunteering-page :is(.vol-hero, .vol-live, .vol-ways, .vol-steps-section, .vol-final) .container { box-sizing: border-box; max-width: 560px; padding-inline: 16px; }
+html body.volunteering-page :is(.vol-hero, .vol-live, .vol-ways, .vol-steps-section, .vol-final) { background: var(--vp-cream); border: 0; }
+html body.volunteering-page :is(.vol-hero, .vol-final)::before, html body.volunteering-page .vol-hero::after { display: none; }
+
+/* Header */
+html body.volunteering-page .vol-hero { padding: calc(var(--nav-offset) + 16px) 0 16px; text-align: left; }
+html body.volunteering-page .vol-hero .container { display: flex; flex-direction: column; align-items: stretch; }
+html body.volunteering-page .vol-hero h1 { order: 0; margin: 0; color: var(--vp-ink); font: 400 1.9rem/1.2 var(--vp-display); letter-spacing: -0.01em; text-align: left; }
+html body.volunteering-page .vol-hero .section-label { order: 1; margin: 2px 0 0; color: var(--vp-mid); font-size: 0.85rem; font-weight: 400; text-align: left; }
+html body.volunteering-page .vol-hero .vol-actions { order: 2; margin: 16px 0 0; justify-content: stretch; }
+
+/* Buttons */
+html body.volunteering-page .vol-btn, html body.volunteering-page :is(.vi-submit, .quiz-continue-btn, .quiz-modal .submit-btn) { min-height: 48px; border: 1.5px solid var(--vp-primary); border-radius: 4px; background: var(--vp-primary); color: #fff; font-size: 0.875rem; font-weight: 600; box-shadow: none; }
+html body.volunteering-page .vol-hero .vol-btn { width: 100%; justify-content: center; }
+html body.volunteering-page .vol-btn-ghost { border-color: var(--vp-border); background: #fff; color: var(--vp-ink); }
+@media (hover: hover) and (pointer: fine) {
+  html body.volunteering-page .vol-btn-primary:hover { border-color: var(--vp-hover); background: var(--vp-hover); color: #fff; }
+}
+
+/* Category tabs: pills, dark when chosen. */
+html body.volunteering-page .vol-ways { padding: 0 0 24px; }
+html body.volunteering-page .vol-tabs-bar { background: var(--vp-cream); border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html body.volunteering-page .vol-tabs { justify-content: flex-start; gap: 6px; margin: 0; padding-block: 10px; border: 0; }
+html body.volunteering-page .vol-tab { flex: none; min-height: 40px; padding: 0 16px; border: 1px solid var(--vp-border); border-radius: 9999px; background: #fff; color: var(--vp-mid); font-size: 0.8rem; font-weight: 600; }
+html body.volunteering-page .vol-tab[aria-selected="true"] { border-color: var(--vp-ink); background: var(--vp-ink); color: #fff; }
+html body.volunteering-page .vol-tab-count { background: none; color: inherit; opacity: 0.7; }
+html body.volunteering-page .vol-panels { padding-top: 4px; }
+/* The chosen tab already names the list. */
+html body.volunteering-page .seva-category-head { display: none; }
+html body.volunteering-page .seva-category { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+
+/* Cards */
+html body.volunteering-page .seva-grid, html body.volunteering-page .listings-grid { grid-template-columns: 1fr; gap: 12px; }
+html body.volunteering-page :is(.seva-card, .program-card) { border: 1px solid var(--vp-border); border-radius: 8px; background: #fff; box-shadow: 0 4px 20px rgba(40, 35, 30, 0.06); transform: none; }
+html body.volunteering-page .seva-card { padding: 14px; }
+html body.volunteering-page .seva-card :is(h4, .seva-toggle) { color: var(--vp-ink); font-size: 1.05rem; font-weight: 700; line-height: 1.35; }
+html body.volunteering-page .seva-card p { color: var(--vp-mid); font-size: 0.875rem; line-height: 1.55; }
+html body.volunteering-page .seva-card .seva-card-note { color: var(--vp-muted); font-size: 0.82rem; }
+html body.volunteering-page .seva-toggle-icon { background-color: var(--vp-sand); }
+html body.volunteering-page .seva-card-foot { margin-top: 12px; padding: 0; border: 0; }
+html body.volunteering-page .seva-card-tag, html body.volunteering-page .seva-skill-pills span { padding: 3px 10px; border: 0; border-radius: 99px; background: var(--vp-sand); color: var(--vp-mid); font-size: 0.72rem; font-weight: 700; }
+html body.volunteering-page .seva-card-tag::before { display: none; }
+html body.volunteering-page .seva-card-cta { min-height: 44px; padding: 0 18px; border: 1.5px solid var(--vp-primary); border-radius: 4px; background: #fff; color: var(--vp-hover); font-size: 0.875rem; font-weight: 600; }
+@media (hover: hover) and (pointer: fine) {
+  html body.volunteering-page .seva-card-cta:hover { background: var(--vp-primary); color: #fff; }
+}
+html body.volunteering-page .seva-card-cta-lg { width: 100%; background: var(--vp-primary); color: #fff; }
+
+/* "Current opportunities" cards */
+html body.volunteering-page .vol-section-head { text-align: left; margin-bottom: 12px; }
+html body.volunteering-page .vol-section-head .section-label { display: none; }
+html body.volunteering-page :is(.vol-section-head h2, .vol-steps-title) { margin: 0 0 12px; color: var(--vp-ink); font: 400 1.5rem/1.2 var(--vp-display); text-align: left; }
+html body.volunteering-page .program-card-title { color: var(--vp-ink); font: 700 1.05rem/1.35 var(--font-sans); }
+html body.volunteering-page .program-card .program-card-register-btn { border: 1.5px solid var(--vp-primary); border-radius: 4px; background: var(--vp-primary); color: #fff; }
+
+/* How it works, and the closing quote */
+html body.volunteering-page .vol-steps-section { padding: 16px 0 24px; }
+html body.volunteering-page .vol-steps { display: block; margin: 0; padding: 4px 14px; border: 1px solid var(--vp-border); border-radius: 12px; background: #fff; }
+html body.volunteering-page .vol-step { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 0; text-align: left; }
+html body.volunteering-page .vol-step::before { display: none; }
+html body.volunteering-page .vol-step + .vol-step { border-top: 1px solid var(--vp-sand); }
+html body.volunteering-page .vol-step-num { flex: none; width: 30px; height: 30px; margin: 0; border: 0; border-radius: 50%; background: var(--vp-tint); color: var(--vp-hover); font-size: 0.875rem; font-weight: 700; }
+html body.volunteering-page .vol-step h3 { margin: 0; color: var(--vp-ink); font: 600 0.95rem/1.4 var(--font-sans); }
+html body.volunteering-page .vol-final { padding: 8px 0 32px; }
+html body.volunteering-page .vol-final-quote blockquote { color: var(--vp-ink); }
+
+/* Forms */
+html body.volunteering-page .vi-sheet { background: var(--vp-cream); }
+html body.volunteering-page :is(.vi-head h3, .quiz-step h3) { font-family: var(--vp-display); font-weight: 400; color: var(--vp-ink); }
+html body.volunteering-page :is(.vi-body, .quiz-modal) .form-group label { color: var(--vp-ink); font-size: 0.8rem; font-weight: 700; }
+html body.volunteering-page :is(.vi-body, .quiz-modal) .form-group :is(input, select, textarea) { border: 1px solid var(--vp-border); border-radius: 8px; background-color: #fff; font-size: 16px; }
+html body.volunteering-page :is(.vi-body, .quiz-modal) .form-group :is(input, select, textarea):focus { border-color: var(--vp-primary); box-shadow: 0 0 0 3px rgba(207, 69, 32, 0.18); }
+html body.volunteering-page .quiz-progress-fill { background: var(--vp-primary); }
+html body.volunteering-page .quiz-option.selected, html body.volunteering-page .quiz-option[aria-pressed="true"] { border-color: var(--vp-primary); background: var(--vp-tint); }
+html body.volunteering-page .vol-hero .section-label { letter-spacing: 0; text-transform: none; }
+html body.volunteering-page .vol-tab[aria-selected="true"] .vol-tab-count { background: none; color: #fff; opacity: 0.75; }
+html body.volunteering-page .vol-tabs { padding-inline: 0; margin-inline: 0; }
+html body.volunteering-page .vol-steps-title { letter-spacing: -0.01em; text-transform: none; }
+html body.volunteering-page .vol-steps .vol-step { flex-direction: row; justify-content: flex-start; }
+html body.volunteering-page .vol-final-quote img { filter: brightness(0); opacity: 0.8; }
+html body.volunteering-page .vol-final .vol-btn-primary { border-color: var(--vp-primary); background: var(--vp-primary); color: #fff; }
+html body.volunteering-page .quiz-option.is-selected { border-color: var(--vp-primary); background: var(--vp-tint); }
+html body.volunteering-page .quiz-step-eyebrow { color: var(--vp-hover); }
+
+/* ── "Fill the interest form": a bottom drawer, one question at a time ── */
+html body.volunteering-page .quiz-overlay { align-items: flex-end; justify-content: center; padding: 0; background: rgba(0, 0, 0, 0.45); backdrop-filter: none; -webkit-backdrop-filter: none; }
+html body.volunteering-page .quiz-modal { box-sizing: border-box; width: 100%; max-width: 560px; max-height: 92dvh; margin: 0; padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); border: 0; border-radius: 22px 22px 0 0; background: var(--vp-cream); }
+html body.volunteering-page .quiz-overlay.open .quiz-modal { animation: vp-sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes vp-sheet-in { from { transform: translateY(100%); } }
+html body.volunteering-page .quiz-close { top: 14px; right: 16px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--vp-sand); color: var(--vp-ink); }
+html body.volunteering-page .quiz-progress { height: 8px; margin: 0 60px 0 0; border-radius: 4px; background: var(--vp-sand); }
+html body.volunteering-page .quiz-step-count { margin: 8px 0 14px; color: var(--vp-muted); font-size: 0.8rem; text-align: left; }
+html body.volunteering-page .quiz-step-eyebrow { display: none; }
+html body.volunteering-page .quiz-step h3 { margin: 0 0 14px; font-size: 1.5rem; line-height: 1.25; text-align: left; }
+html body.volunteering-page .quiz-step-lead { margin: -6px 0 14px; color: var(--vp-mid); font-size: 0.875rem; text-align: left; }
+html body.volunteering-page .quiz-options { display: grid; grid-template-columns: 1fr; gap: 8px; }
+html body.volunteering-page .quiz-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; border: 1px solid var(--vp-border); border-radius: 8px; background: #fff; color: var(--vp-ink); font-size: 0.95rem; font-weight: 600; text-align: left; transform: none; box-shadow: none; }
+html body.volunteering-page .quiz-option::after { content: ""; flex: none; width: 18px; height: 18px; border: 1.5px solid var(--vp-border); border-radius: 50%; }
+html body.volunteering-page .quiz-options-multi .quiz-option::after { border-radius: 4px; }
+html body.volunteering-page .quiz-option.is-selected { border-color: var(--vp-primary); background: var(--vp-tint); }
+html body.volunteering-page .quiz-option.is-selected::after { border: 5px solid var(--vp-primary); background: #fff; }
+html body.volunteering-page .quiz-options-multi .quiz-option.is-selected::after { border: 1.5px solid var(--vp-primary); background: var(--vp-primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 13 4 4L19 7'/%3E%3C/svg%3E") center / 12px no-repeat; }
+html body.volunteering-page .quiz-option-emoji { display: none; }
+html body.volunteering-page .quiz-continue-btn { width: 100%; margin-top: 14px; }
+html body.volunteering-page .quiz-back-btn { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; border: 0; background: none; color: var(--vp-mid); font-weight: 600; }
+html body.volunteering-page .quiz-back-btn[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { html body.volunteering-page .quiz-overlay.open .quiz-modal { animation: none; } }
+html body.volunteering-page .quiz-step h3 small { font-family: var(--font-sans); font-size: 0.85rem; font-weight: 400; color: var(--vp-muted); }
+
+/* Larger button text. */
+html body.volunteering-page :is(.vol-btn, .seva-card-cta, .vi-submit, .quiz-continue-btn, .quiz-modal .submit-btn, .program-card-register-btn) { font-size: 1rem; }
+html body.volunteering-page .vol-tab { font-size: 0.9rem; }
