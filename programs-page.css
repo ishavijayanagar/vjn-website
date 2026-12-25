@@ -40,7 +40,7 @@ body.programs-page .program-card:hover { transform: none; border-color: var(--pp
 body.programs-page .program-card-body { gap: 12px; padding: 14px; }
 body.programs-page .program-card-head { gap: 12px; }
 .pp-date { flex: none; width: 52px; padding: 7px 0; border-radius: 8px; background: var(--pp-tint); color: var(--pp-hover); text-align: center; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.pp-date b { display: block; font: 400 1.5rem/1.1 var(--pp-display); letter-spacing: 0; }
+.pp-date b { display: block; font: 800 1.45rem/1.1 var(--font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 /* Tapping the flyer opens the details page: the title link covers the whole card. */
 .pp-flyer { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; background: var(--pp-sand); border-bottom: 1px solid var(--pp-border); }
 body.programs-page .program-card-title { color: var(--pp-ink); font: 700 1.05rem/1.35 var(--font-sans); }
