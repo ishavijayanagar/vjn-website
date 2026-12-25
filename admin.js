@@ -1085,61 +1085,6 @@
     note.hidden = !message;
   }
 
-  /** Copies text via a throwaway off-screen textarea + execCommand — works
-      in contexts (plain HTTP, no user-activation nuance) where the async
-      Clipboard API is unavailable or refuses. Returns whether it worked. */
-  function legacyCopyText(text) {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.top = "-1000px";
-    ta.style.left = "-1000px";
-    document.body.appendChild(ta);
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    let ok = false;
-    try {
-      ok = document.execCommand("copy");
-    } catch (err) {
-      ok = false;
-    }
-    document.body.removeChild(ta);
-    return ok;
-  }
-
-  /** Copies an absolute link built from a relative page path (e.g. the
-      public volunteer-attendance page) and gives brief on-card + hub
-      feedback. Tries the Clipboard API first, then a legacy execCommand
-      fallback, and only resorts to a prompt() if both are unavailable. */
-  function copyHubLink(relativeHref, btn) {
-    const url = new URL(relativeHref, window.location.href).href;
-    const label = btn && btn.querySelector("[data-attendance-cta-label]");
-    const prevLabel = label ? label.textContent : "";
-    function showCopied() {
-      if (label) label.textContent = "Copied!";
-      if (btn) btn.classList.add("is-copied");
-      hubStatsNote("Volunteer attendance link copied to clipboard.");
-      setTimeout(function () {
-        if (label) label.textContent = prevLabel;
-        if (btn) btn.classList.remove("is-copied");
-        hubStatsNote("");
-      }, 1800);
-    }
-    function fallback() {
-      if (legacyCopyText(url)) {
-        showCopied();
-      } else {
-        prompt("Copy this link:", url);
-      }
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(showCopied).catch(fallback);
-    } else {
-      fallback();
-    }
-  }
-
   function countOpenListings(list) {
     return (list || []).filter(isListingOpen).length;
   }
@@ -1286,6 +1231,12 @@
   }
 
   function showAdminHub(replaceHash) {
+    // Programs has no menu page: the list is home (see programs-desk.js).
+    if (role() === "programs") {
+      renderHubIntro();
+      openAdminPage("events", true);
+      return;
+    }
     const app = $("adminApp");
     if (app) {
       app.classList.add("is-hub");
@@ -2258,7 +2209,50 @@
     show(badge, false);
   }
 
+  /** Programs list card, laid out like the attendance desk: date chip, title,
+   * details, a volunteer progress bar. The card itself opens the editor. */
+  function renderProgramRow(item) {
+    const title = item.title || "(Untitled)";
+    const open = isListingOpen(item);
+    const meta = listingMetaLine(item);
+    const id = escapeHtml(item.id);
+    const needed = isVolunteerAvailableValue(item.volunteering_available || item.volunteeringavailable)
+      ? Number(item.volunteers_needed || item.volunteersneeded || 0)
+      : 0;
+    const added = Number(item.volunteers_added) || 0;
+    const ymd = parseToInputDate(item.startdate || item["start date"] || item.date);
+    const day = ymd ? new Date(ymd + "T00:00:00") : null;
+    const chip = day && !isNaN(day)
+      ? "<b>" + day.getDate() + "</b>" + day.toLocaleDateString("en-IN", { month: "short" })
+      : "<b>–</b>";
+    // A program with a flyer shows it where the date would be (the date is in the details line).
+    const raw = item.image || item.flyer_image;
+    const flyer = raw
+      ? '<button type="button" class="pd-date pd-flyer" aria-label="View flyer" data-avatar-preview="' + escapeHtml(fixDriveUrl(raw)) + '">' +
+        '<img src="' + escapeHtml(fixDriveUrl(raw, 400)) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"/></button>'
+      : "";
+    return (
+      '<article class="event-card pd-card' + (open ? "" : " is-resolved") + '" data-id="' + id + '">' +
+      '<div class="pd-top">' + flyer +
+      '<button type="button" class="pd-open" data-edit="' + id + '">' +
+      (flyer ? "" : '<span class="pd-date">' + chip + "</span>") +
+      '<span class="pd-text"><strong class="pd-title">' + escapeHtml(title) + "</strong>" +
+      (meta ? '<span class="pd-meta">' + escapeHtml(meta) + "</span>" : "") +
+      "</span></button></div>" +
+      (needed > 0
+        ? '<div class="pd-vol"><span class="pd-bar"><i style="transform:scaleX(' + Math.min(1, added / needed) + ')"></i></span>' +
+          "<span>" + escapeHtml(added + " of " + needed + " volunteers") + "</span></div>"
+        : "") +
+      '<div class="pd-actions">' +
+      (open ? "" : '<span class="pd-tag">Closed</span>') +
+      '<button type="button" class="pd-btn" data-edit="' + id + '">Edit</button>' +
+      '<button type="button" class="pd-btn danger" data-delete="' + id + '">Delete</button>' +
+      "</div></article>"
+    );
+  }
+
   function renderRow(item) {
+    if (currentResource === "programs") return renderProgramRow(item);
     const title = item.title || "(Untitled)";
     const open = isListingOpen(item);
     const meta = listingMetaLine(item);
@@ -2880,7 +2874,7 @@
       mobile prefix — for forms where the number is typed fresh (not
       pasted from varied historical formats). */
   function strictIndianMobile(raw) {
-    const d = String(raw || "").replace(/\D/g, "");
+    const d = String(raw || "").replace(/\D/g, "").replace(/^(?:91|0)(?=\d{10}$)/, "");
     return /^[6-9]\d{9}$/.test(d) ? d : "";
   }
 
@@ -5248,16 +5242,6 @@ panels +
     }
   }
 
-  function pvPipsHtml(added, needed) {
-    const total = Math.max(needed, added, 1);
-    let out = '<span class="pg-pips" role="img" aria-label="' + added + " of " + needed + ' volunteers assigned">';
-    for (let i = 0; i < total; i++) {
-      out += '<span class="pg-pip' + (i < added ? " is-filled" : "") + '"></span>';
-    }
-    out += "</span>";
-    return out;
-  }
-
   function pvAttendBadgeHtml(attended) {
     if (attended === "yes") return '<span class="pv-attend-badge is-yes">Attended</span>';
     if (attended === "no") return '<span class="pv-attend-badge is-no">No-show</span>';
@@ -5267,14 +5251,15 @@ panels +
   function pvVolRowHtml(item, v) {
     const trailing = !item.open
       ? pvAttendBadgeHtml(v.attended)
-      : '<svg class="pv-vol-arrow" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 6h20M16 1l5 5-5 5"/></svg>';
+      : '<span class="pd-chev" aria-hidden="true">›</span>';
+    const sub = [v.area, v.phone].filter(Boolean).join(" · ");
     return (
-      '<div class="pv-vol-row" data-pv-vol="' + escapeHtml(v.rowId) + '">' +
-      '<span class="pv-vol-name">' +
-      escapeHtml(v.name || "(No name)") +
+      '<button type="button" class="pv-vol-row pd-person" data-pv-vol="' + escapeHtml(v.rowId) + '">' +
+      '<span class="pd-text"><strong class="pv-vol-name">' + escapeHtml(v.name || "(No name)") + "</strong>" +
+      (sub ? '<span class="pd-meta">' + escapeHtml(sub) + "</span>" : "") +
       "</span>" +
       trailing +
-      "</div>"
+      "</button>"
     );
   }
 
@@ -5288,7 +5273,7 @@ panels +
       rows +
       "</div>" +
       (item.open
-        ? '<button type="button" class="btn btn-outline pv-add-btn" data-pv-add="' + escapeHtml(item.id) + '">Add volunteer</button>'
+        ? '<button type="button" class="pv-add-btn" data-pv-add="' + escapeHtml(item.id) + '">+ Add volunteer</button>'
         : "")
     );
   }
@@ -5300,27 +5285,27 @@ panels +
     const vols = item.volunteers || [];
     const attendedCount = vols.filter(function (v) { return v.attended === "yes"; }).length;
     const expanded = pvExpandedId === item.id;
-    const initial = (item.title || "?").trim().charAt(0).toUpperCase() || "?";
     const statLine = item.open
-      ? added + " of " + needed + " volunteer" + (needed === 1 ? "" : "s") + " assigned"
-      : attendedCount + " volunteer" + (attendedCount === 1 ? "" : "s") + " attended";
+      ? added + " of " + needed + " volunteer" + (needed === 1 ? "" : "s")
+      : attendedCount + " attended";
+    const filled = item.open ? added / Math.max(needed, 1) : attendedCount / Math.max(vols.length, 1);
+    const ymd = parseToInputDate(item.startdate || item.date);
+    const day = ymd ? new Date(ymd + "T00:00:00") : null;
+    const chip = day && !isNaN(day)
+      ? "<b>" + day.getDate() + "</b>" + day.toLocaleDateString("en-IN", { month: "short" })
+      : "<b>–</b>";
 
     return (
       '<article class="pv-card' + (item.open ? "" : " is-closed") + (expanded ? " is-expanded" : "") +
       '" data-pv-id="' + escapeHtml(item.id) + '">' +
-      '<button type="button" class="pv-card-head" data-pv-toggle="' + escapeHtml(item.id) + '">' +
-      '<span class="inquiry-avatar" aria-hidden="true">' + escapeHtml(initial) + "</span>" +
-      '<span class="pv-card-title-wrap">' +
-      '<span class="pv-card-title">' + escapeHtml(item.title || "(Untitled)") + "</span>" +
-      '<span class="pv-card-meta">' + escapeHtml(dateLabel) + "</span>" +
-      "</span>" +
-      '<span class="inquiry-badge' + (item.open ? "" : " is-closed") + '">' + (item.open ? "Open" : "Closed") + "</span>" +
+      '<button type="button" class="pv-card-head" data-pv-toggle="' + escapeHtml(item.id) + '" aria-expanded="' + expanded + '">' +
+      '<span class="pd-date">' + chip + "</span>" +
+      '<span class="pd-text"><span class="pv-card-title">' + escapeHtml(item.title || "(Untitled)") + "</span>" +
+      '<span class="pd-meta">' + escapeHtml(dateLabel) + "</span></span>" +
       '<svg class="pv-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
       "</button>" +
-      '<div class="pv-stat-row">' +
-      (item.open ? pvPipsHtml(added, needed) : "") +
-      '<span class="pv-stat-line">' + escapeHtml(statLine) + "</span>" +
-      "</div>" +
+      '<div class="pd-vol"><span class="pd-bar"><i style="transform:scaleX(' + Math.min(1, filled) + ')"></i></span>' +
+      "<span>" + escapeHtml(statLine) + "</span></div>" +
       (expanded ? pvExpandedHtml(item) : "") +
       "</article>"
     );
@@ -11737,16 +11722,6 @@ panels +
       });
     });
 
-    document.querySelectorAll("[data-hub-copy-link]").forEach(function (btn) {
-      btn.addEventListener("click", function (e) {
-        // These sit on a "stretched link" card (the rest of the card
-        // opens the page in a new tab) — don't let the click reach it.
-        e.preventDefault();
-        e.stopPropagation();
-        copyHubLink(btn.getAttribute("data-hub-copy-link"), btn);
-      });
-    });
-
     document.querySelectorAll("[data-hub-action]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         const action = btn.getAttribute("data-hub-action");
@@ -12586,12 +12561,6 @@ panels +
     if ($("closePvAddBtn")) $("closePvAddBtn").addEventListener("click", closePvAdd);
     if ($("cancelPvAddBtn")) $("cancelPvAddBtn").addEventListener("click", closePvAdd);
     if ($("savePvAddBtn")) $("savePvAddBtn").addEventListener("click", savePvAdd);
-    if ($("pvAddPhone")) {
-      $("pvAddPhone").addEventListener("input", function () {
-        const digits = this.value.replace(/\D/g, "").slice(0, 10);
-        if (this.value !== digits) this.value = digits;
-      });
-    }
     if ($("pvAddOverlay")) {
       $("pvAddOverlay").addEventListener("click", function (e) {
         if (e.target === this) closePvAdd();

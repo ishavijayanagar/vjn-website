@@ -1,0 +1,176 @@
+/* Programs team screens, styled like the attendance desk (attendance.css). */
+@font-face { font-family: 'FedraSansStd-A-medium'; src: url('https://static.sadhguru.org/assets/fonts/WF-028154-009464-000050.woff') format('woff'); font-display: swap; }
+
+body.admin-page[data-role="programs"] {
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --pd-display: 'FedraSansStd-A-medium', 'Plus Jakarta Sans', sans-serif;
+  --pd-shadow: 0 4px 20px rgba(40, 35, 30, 0.06);
+  --pg-primary: #cf4520; --pg-primary-deep: #b13a19; --pg-on-primary: #fff;
+  --pg-card: #fff; --pg-cream: #f6f3ee; --pg-cream-soft: #f6f3ee; --pg-cream-deep: #f6f3ee;
+  --pg-charcoal: #28231e; --pg-brown: #5a534c; --pg-taupe: #847b72;
+  --pg-border: #d8d0c5; --pg-border-soft: #d8d0c5; --pg-terracotta: #cf4520; --pg-terracotta-ink: #b13a19;
+  background: #f6f3ee; color: #28231e; font-family: var(--font-sans);
+}
+body.admin-page[data-role="programs"] #adminApp :is(button, input, select) { font-family: var(--font-sans); }
+
+/* Header: large title, vermilion pill on the right. */
+body.admin-page[data-role="programs"] :is(.is-events, .is-pv) .admin-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+body.admin-page[data-role="programs"] :is(.is-events, .is-pv) :is(#backToHubBtn, .admin-bar-actions, #addItemBtn) { display: none !important; }
+body.admin-page[data-role="programs"] #adminPageTitle { font: 400 1.9rem/1.2 var(--pd-display); letter-spacing: -0.01em; color: #28231e; }
+.pd-new { flex: none; padding: 9px 18px; border: 0; border-radius: 9999px; background: #cf4520; color: #fff; font: 700 0.82rem/1.2 'Plus Jakarta Sans', sans-serif; letter-spacing: 0.02em; cursor: pointer; }
+.pd-new:hover { background: #b13a19; }
+.pd-new:disabled { opacity: 0.5; cursor: default; }
+.pd-new[hidden], .pd-dock[hidden] { display: none !important; }
+body.admin-page[data-role="programs"] :is(.is-events, .is-pv) { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+
+/* Filters: separate pills, dark when chosen. */
+body.admin-page[data-role="programs"] :is(#eventsStatusFilters, #pvViewFilters) { display: flex; gap: 6px; margin: 0 0 12px; padding: 0; border: 0; background: none; box-shadow: none; }
+body.admin-page[data-role="programs"] :is(#eventsStatusFilters, #pvViewFilters) .inquiry-status-tab { min-height: 40px; padding: 0 16px; border: 1px solid #d8d0c5; background: #fff; color: #5a534c; font-size: 0.8rem; box-shadow: none; }
+body.admin-page[data-role="programs"] :is(#eventsStatusFilters, #pvViewFilters) .inquiry-status-tab.active { background: #28231e; border-color: #28231e; color: #fff; box-shadow: none; }
+body.admin-page[data-role="programs"] #eventsSearchWrap { position: relative; display: block; margin: 0 0 12px; padding: 0; border: 0; background: none; box-shadow: none; }
+body.admin-page[data-role="programs"] #eventsSearchWrap > svg { position: absolute; z-index: 1; top: 50%; left: 16px; width: 18px; height: 18px; margin: 0; translate: 0 -50%; color: #847b72; pointer-events: none; }
+body.admin-page[data-role="programs"] #eventsSearchInput { box-sizing: border-box; width: 100%; height: 48px; min-height: 0; margin: 0; padding: 0 14px 0 44px; border: 1px solid #d8d0c5; border-radius: 9999px; background: #fff; box-shadow: none; color: #28231e; font-size: 16px; transition: border-color 150ms ease, box-shadow 150ms ease; }
+body.admin-page[data-role="programs"] #eventsSearchInput:focus { outline: 0; border-color: #cf4520; box-shadow: 0 0 0 3px rgba(207, 69, 32, 0.18); }
+body.admin-page[data-role="programs"] #eventsSearchWrap:focus-within > svg { color: #cf4520; }
+body.admin-page[data-role="programs"] #eventsSearchInput::-webkit-search-cancel-button { -webkit-appearance: none; width: 28px; height: 28px; cursor: pointer; background: #847b72; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M7 7l10 10M17 7L7 17'/%3E%3C/svg%3E") center / 20px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M7 7l10 10M17 7L7 17'/%3E%3C/svg%3E") center / 20px no-repeat; }
+body.admin-page[data-role="programs"] #adminToolbar { margin: 0; }
+
+/* Volunteers: program card, then one row per person. */
+body.admin-page[data-role="programs"] .pv-card { margin-bottom: 12px; padding: 14px; border: 1px solid #d8d0c5; border-radius: 8px; background: #fff; box-shadow: var(--pd-shadow); }
+body.admin-page[data-role="programs"] .pv-card .pv-card-head { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: #28231e; text-align: left; cursor: pointer; }
+body.admin-page[data-role="programs"] .pv-card .pv-card-title { display: block; font: 700 1.05rem/1.35 'Plus Jakarta Sans', sans-serif; white-space: normal; }
+body.admin-page[data-role="programs"] .pv-card .pv-chev { flex: none; width: 20px; height: 20px; color: #847b72; }
+body.admin-page[data-role="programs"] .pv-card .pv-roster { margin: 12px 0 0; padding: 0; border: 0; background: none; }
+body.admin-page[data-role="programs"] .pv-card .pd-person { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; margin: 0 0 8px; padding: 10px 12px; border: 1px solid #d8d0c5; border-radius: 8px; background: #fff; color: #28231e; text-align: left; cursor: pointer; }
+body.admin-page[data-role="programs"] .pv-card .pd-person:active { background: #f6f3ee; }
+body.admin-page[data-role="programs"] .pv-card .pv-vol-name { display: block; font: 700 1rem/1.35 'Plus Jakarta Sans', sans-serif; }
+.pd-chev { color: #847b72; font-size: 1.4rem; line-height: 1; }
+body.admin-page[data-role="programs"] .pv-card .pv-empty { margin: 0 0 8px; padding: 20px 12px; border: 1.5px dashed #d8d0c5; border-radius: 8px; color: #5a534c; text-align: center; }
+body.admin-page[data-role="programs"] .pv-card .pv-add-btn { width: 100%; min-height: 44px; margin: 0; border: 1.5px solid #cf4520; border-radius: 4px; background: #cf4520; color: #fff; font: 600 0.875rem 'Plus Jakarta Sans', sans-serif; letter-spacing: 0.02em; cursor: pointer; transition: scale 150ms cubic-bezier(0.32, 0.72, 0, 1); }
+body.admin-page[data-role="programs"] .pv-card .pv-add-btn:active { scale: 0.96; }
+
+/* Volunteer details: a bottom drawer. */
+body.admin-page[data-role="programs"] #pvVolunteerOverlay { align-items: flex-end; justify-content: center; padding: 0; background: rgba(0, 0, 0, 0.45); backdrop-filter: none; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-detail { box-sizing: border-box; width: 100%; max-width: 560px; max-height: 92dvh; overflow-y: auto; margin: 0; padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); border: 0; border-radius: 22px 22px 0 0; background: #f6f3ee; text-align: left; font-family: 'Plus Jakarta Sans', sans-serif; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay.open .pv-detail { animation: pd-sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes pd-sheet-in { from { transform: translateY(100%); } }
+body.admin-page[data-role="programs"] #pvDetailName { margin: 0 0 14px; font: 400 1.6rem/1.2 'FedraSansStd-A-medium', sans-serif; color: #28231e; text-align: left; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-detail-rows { margin: 0 0 16px; padding: 4px 14px; border: 1px solid #d8d0c5; border-radius: 8px; background: #fff; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-detail-label { color: #847b72; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: none; }
+body.admin-page[data-role="programs"] #pvDetailRemarks { box-sizing: border-box; width: 100%; border: 1px solid #d8d0c5; border-radius: 8px; background: #fff; font: 16px/1.45 'Plus Jakarta Sans', sans-serif; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-attend-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 0; overflow: hidden; border: 1.5px solid #d8d0c5; border-radius: 8px; background: #fff; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-attend-seg { min-height: 46px; margin: 0; border: 0; border-radius: 0; background: none; color: #5a534c; font: 700 0.9rem 'Plus Jakarta Sans', sans-serif; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-attend-seg.is-on { background: #2f7d4a; color: #fff; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-attend-seg--no.is-on { background: #a83a2c; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .admin-editor-actions { display: flex; gap: 8px; margin-top: 16px; padding: 0; border: 0; background: none; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .admin-editor-actions .btn { flex: 1; min-height: 48px; margin: 0; border: 1.5px solid #d8d0c5; border-radius: 4px; background: #fff; color: #28231e; font: 600 0.875rem 'Plus Jakarta Sans', sans-serif; text-transform: none; box-shadow: none; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .admin-editor-actions .btn-gold { flex: 2; border-color: #cf4520; background: #cf4520; color: #fff; }
+
+/* Program card: date chip, title, details, volunteer bar, two actions. */
+body.admin-page[data-role="programs"] .event-card.pd-card { display: block; margin-bottom: 12px; padding: 14px; border: 1px solid #d8d0c5; border-radius: 8px; background: #fff; box-shadow: var(--pd-shadow); }
+.pd-card .pd-open { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: #28231e; text-align: left; cursor: pointer; }
+.pd-card .pd-open:active { opacity: 0.7; }
+.pd-date { flex: none; width: 52px; padding: 7px 0; border-radius: 8px; background: #fbece7; color: #b13a19; text-align: center; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pd-date b { display: block; font: 400 1.5rem/1.1 var(--pd-display); letter-spacing: 0; }
+.pd-text { flex: 1; min-width: 0; }
+body.admin-page[data-role="programs"] .pd-card .pd-title { display: block; flex: none; min-height: 0; margin: 0; padding: 0; font: 700 1.05rem/1.35 'Plus Jakarta Sans', sans-serif; }
+body.admin-page[data-role="programs"] .pd-card .pd-meta { display: block; margin: 3px 0 0; padding: 0; color: #847b72; font-size: 0.82rem; line-height: 1.45; }
+.pd-vol { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: #5a534c; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.pd-bar { flex: 1; height: 8px; overflow: hidden; border-radius: 4px; background: #e4ded4; }
+.pd-bar i { display: block; height: 100%; background: #2f7d4a; transform-origin: left; }
+.pd-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.pd-card .pd-btn { min-height: 44px; padding: 0 16px; border: 1.5px solid #d8d0c5; border-radius: 4px; background: #fff; color: #28231e; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: scale 150ms cubic-bezier(0.32, 0.72, 0, 1); }
+.pd-card .pd-btn[data-edit] { flex: 1; }
+.pd-card .pd-btn.danger { border-color: transparent; color: #a83a2c; }
+.pd-card .pd-btn:active { scale: 0.96; }
+.pd-tag { padding: 3px 10px; border-radius: 99px; background: #e4ded4; color: #5a534c; font-size: 0.75rem; font-weight: 700; }
+
+/* Floating bottom bar and Profile button. */
+.pd-dock { position: fixed; z-index: 30; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); width: calc(100% - 48px); max-width: 500px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+body:has(.modal-overlay.open) .pd-dock { display: none; }
+.pd-nav { position: relative; flex: 1; min-width: 0; display: flex; gap: 4px; padding: 6px; border-radius: 99px; background: #28231e; box-shadow: 0 8px 28px rgba(40, 25, 15, 0.28); }
+.pd-pill { position: absolute; top: 6px; bottom: 6px; left: 0; border-radius: 99px; background: #f6f3ee; transition: transform 260ms cubic-bezier(0.77, 0, 0.175, 1), width 260ms cubic-bezier(0.77, 0, 0.175, 1); }
+.pd-dock button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; color: #e4ded4; font: 600 0.75rem/1.3 'Plus Jakarta Sans', sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: scale 150ms cubic-bezier(0.32, 0.72, 0, 1), color 260ms ease; }
+.pd-dock button:active { scale: 0.96; }
+.pd-nav button { position: relative; flex: 1 1 0; min-width: 0; min-height: 52px; border-radius: 99px; background: none; }
+.pd-nav button[aria-current="page"] { color: #28231e; }
+.pd-me { flex: none; width: 64px; height: 64px; border-radius: 50%; background: #28231e; box-shadow: 0 8px 28px rgba(40, 25, 15, 0.28); }
+.pd-dock svg, .pd-row svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Profile drawer. */
+.pd-modal { position: fixed; inset: auto 0 0 0; box-sizing: border-box; width: 100%; max-width: 560px; max-height: 88dvh; margin: 0 auto; padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); border: 0; border-radius: 22px 22px 0 0; background: #f6f3ee; color: #28231e; font-family: 'Plus Jakarta Sans', sans-serif; box-shadow: 0 -12px 40px rgba(40, 35, 30, 0.18); opacity: 0; translate: 0 28px; transition: opacity 190ms ease, translate 190ms ease, overlay 190ms allow-discrete, display 190ms allow-discrete; }
+.pd-modal[open] { opacity: 1; translate: 0 0; transition-duration: 260ms; }
+@starting-style { .pd-modal[open] { opacity: 0; translate: 0 28px; } }
+.pd-modal::backdrop { background: rgba(0, 0, 0, 0.35); }
+.pd-head { display: flex; align-items: center; gap: 14px; padding: 4px 4px 16px; }
+.pd-head > div { flex: 1; min-width: 0; }
+.pd-head h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 1.5rem/1.2 'FedraSansStd-A-medium', sans-serif; }
+.pd-head p { margin: 2px 0 0; font-size: 0.85rem; color: #847b72; }
+.pd-avatar { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: #cf4520; color: #fff; font: 400 1.4rem 'FedraSansStd-A-medium', sans-serif; }
+.pd-close { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #e4ded4; color: inherit; font-size: 1.1rem; cursor: pointer; }
+.pd-list { display: grid; gap: 2px; padding: 4px; border: 1px solid #d8d0c5; border-radius: 12px; background: #fff; }
+.pd-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: inherit; text-align: left; font: 600 0.95rem 'Plus Jakarta Sans', sans-serif; cursor: pointer; }
+.pd-row:active { background: #f6f3ee; }
+.pd-row b { flex: 1; font-weight: 600; }
+.pd-row i { font-style: normal; color: #847b72; }
+.pd-row em { padding: 3px 9px; border-radius: 99px; background: #fbece7; color: #b13a19; font-style: normal; font-size: 0.75rem; }
+.pd-pair { display: flex; align-items: center; gap: 8px; padding-right: 8px; }
+.pd-pair .pd-row { flex: 1; min-width: 0; }
+.pd-copy { flex: none; min-height: 40px; padding: 0 14px; border: 1.5px solid #cf4520; border-radius: 9999px; background: #fff; color: #b13a19; font: 700 0.8rem 'Plus Jakarta Sans', sans-serif; cursor: pointer; }
+.pd-row.danger { color: #a83a2c; }
+
+/* ── Add volunteer drawer and program editor ── */
+body.admin-page[data-role="programs"] #pvAddOverlay { background: rgba(0, 0, 0, 0.45); backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.admin-page[data-role="programs"] #pvAddOverlay .admin-editor { max-width: 560px; max-height: 92dvh; border-radius: 22px 22px 0 0; background: #f6f3ee; transition: transform 190ms cubic-bezier(0.55, 0, 1, 0.45); }
+body.admin-page[data-role="programs"] #pvAddOverlay.is-shown .admin-editor { transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 8px 20px; border: 0; background: #f6f3ee; backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor-head-copy { flex: 1; min-width: 0; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor-head h2 { margin: 0; font: 400 1.6rem/1.2 'FedraSansStd-A-medium', 'Plus Jakarta Sans', sans-serif; letter-spacing: -0.01em; color: #28231e; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor-close { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #e4ded4; color: #28231e; }
+
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) :is(.admin-editor, .admin-editor button, input, select, textarea) { font-family: 'Plus Jakarta Sans', sans-serif; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .form-group { margin-bottom: 16px; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .form-group > label:not(.admin-check):not(.admin-upload), body.admin-page[data-role="programs"] #editorOverlay .admin-field-label { display: block; margin: 0 0 6px; color: #28231e; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: none; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .form-group :is(input:not([type="checkbox"]):not([type="file"]), select, textarea) { box-sizing: border-box; width: 100%; min-height: 48px; border: 1px solid #d8d0c5; border-radius: 8px; background-color: #fff; color: #28231e; font-size: 16px; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .form-group :is(input, select, textarea):focus { border-color: #cf4520; box-shadow: 0 0 0 3px rgba(207, 69, 32, 0.18); }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .form-group.has-error :is(input, select, textarea) { border-color: #a83a2c; }
+.pv-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pv-pair > * { min-width: 0; }
+
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor-actions { gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border: 0; background: #f6f3ee; box-shadow: 0 -1px 0 #d8d0c5; }
+body.admin-page[data-role="programs"] :is(#cancelPvAddBtn, #cancelEditorBtn) { display: none; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor-actions .btn-gold { flex: 1; width: 100%; min-height: 48px; border: 1.5px solid #cf4520; border-radius: 4px; background: #cf4520; color: #fff; font-size: 0.875rem; font-weight: 600; letter-spacing: 0.02em; text-transform: none; box-shadow: none; }
+body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor-actions .btn-gold:hover { background: #b13a19; border-color: #b13a19; }
+
+/* The editor is a full page that slides in from the right, with a back arrow. */
+body.admin-page[data-role="programs"] #editorOverlay { padding: 0; align-items: stretch; justify-content: center; background: rgba(0, 0, 0, 0.35); backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor { display: flex; flex-direction: column; width: 100%; max-width: 560px; height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0; background: #f6f3ee; box-shadow: none; }
+body.admin-page[data-role="programs"] #editorOverlay.open .admin-editor { animation: pd-page-in 300ms cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes pd-page-in { from { transform: translateX(100%); } }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-head { padding: calc(12px + env(safe-area-inset-top)) 16px 10px; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-close { order: -1; border: 1px solid #d8d0c5; background: #fff; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-close svg path { display: none; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-close svg { width: 20px; height: 20px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 5l-7 7 7 7'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 5l-7 7 7 7'/%3E%3C/svg%3E") center / contain no-repeat; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-body { flex: 1; min-height: 0; padding: 8px 16px 24px; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-form-section { margin: 0 0 12px; padding: 16px 14px 2px; border: 1px solid #d8d0c5; border-radius: 8px; background: #fff; box-shadow: 0 4px 20px rgba(40, 35, 30, 0.06); }
+body.admin-page[data-role="programs"] #editorOverlay .admin-form-section-title { margin: 0 0 14px; color: #28231e; font: 400 1.25rem/1.2 'FedraSansStd-A-medium', 'Plus Jakarta Sans', sans-serif; letter-spacing: 0; text-transform: none; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-form-section-title::before { content: none; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-slot { margin-bottom: 12px; padding: 12px 12px 0; border: 1px solid #d8d0c5; border-radius: 8px; background: #f6f3ee; box-shadow: none; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-add-slot { min-height: 44px; margin-bottom: 14px; border-radius: 4px; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-check { min-height: 48px; margin: 0 0 10px; border-radius: 8px; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-modes { margin: 0 0 12px; padding: 0; border: 0; background: none; box-shadow: none; gap: 6px; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-modes .inquiry-status-tab { min-height: 40px; border: 1px solid #d8d0c5; border-radius: 99px; background: #fff; color: #5a534c; box-shadow: none; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-editor-modes .inquiry-status-tab.active { border-color: #28231e; background: #28231e; color: #fff; }
+body.admin-page[data-role="programs"] #editorOverlay .admin-templates { padding: 0; border: 0; background: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-pill, .pd-modal, .pd-dock button, .pd-card .pd-btn, .pv-add-btn { transition: none; }
+  body.admin-page[data-role="programs"] #pvVolunteerOverlay.open .pv-detail { animation: none; }
+  body.admin-page[data-role="programs"] :is(#editorOverlay, #pvAddOverlay) .admin-editor { animation: none !important; transition: none !important; }
+}
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-detail-row { margin: 0; padding: 12px 0; border: 0; border-radius: 0; background: none; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .pv-detail-row + .pv-detail-row { border-top: 1px solid #e4ded4; }
+body.admin-page[data-role="programs"] #pvVolunteerOverlay .form-group label { display: block; margin: 0 0 6px; color: #28231e; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: none; }
+.pd-top { display: flex; align-items: flex-start; gap: 12px; }
+body.admin-page[data-role="programs"] .pd-card .pd-flyer { height: 66px; padding: 0; overflow: hidden; border: 1px solid #d8d0c5; cursor: zoom-in; }
+.pd-flyer img { display: block; width: 100%; height: 100%; object-fit: cover; }
