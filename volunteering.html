@@ -18,7 +18,7 @@
   <link rel="preload" href="https://static.sadhguru.org/assets/fonts/WF-028154-009464-000050.woff" as="font" type="font/woff" crossorigin/>
   <link rel="stylesheet" href="style.css?v=split-1"/>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"/>
-  <link rel="stylesheet" href="volunteering-page.css?v=3"/>
+  <link rel="stylesheet" href="volunteering-page.css?v=4"/>
   <link rel="stylesheet" href="site-footer.css?v=1"/>
 </head>
 <body class="volunteering-page" data-wait-load="1">
@@ -381,33 +381,6 @@
     </div>
   </section>
 
-  <section class="vol-steps-section" aria-labelledby="volStepsTitle">
-    <div class="container">
-      <h2 class="vol-steps-title" id="volStepsTitle">How it works</h2>
-      <ol class="vol-steps">
-        <li class="vol-step">
-          <span class="vol-step-num" aria-hidden="true">1</span>
-          <div>
-            <h3>Share your interest</h3>
-          </div>
-        </li>
-        <li class="vol-step">
-          <span class="vol-step-num" aria-hidden="true">2</span>
-          <div>
-            <h3>We reach out</h3>
-          </div>
-        </li>
-        <li class="vol-step">
-          <span class="vol-step-num" aria-hidden="true">3</span>
-          <div>
-            <h3>Start Volunteering</h3>
-          </div>
-        </li>
-      </ol>
-    </div>
-  </section>
-
-
   <section class="vol-final">
     <div class="container vol-final-inner">
       <figure class="vol-final-quote">
@@ -415,7 +388,6 @@
         <figcaption><img src="assets/signature-40159.png" alt="Sadhguru" width="277" height="130" loading="lazy" decoding="async"/></figcaption>
       </figure>
       <div class="vol-actions">
-        <button type="button" class="vol-btn vol-btn-primary" onclick="openQuizModal()"><span>Fill the interest form</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/></svg></button>
         <button type="button" class="vol-btn vol-btn-ghost" onclick="openVolunteerModal()">Express interest</button>
       </div>
     </div>
@@ -922,7 +894,10 @@
         h.innerHTML = '';
         h.appendChild(btn);
         card.classList.add('has-more');
-        btn.addEventListener('click', function () {
+        // The whole card opens and closes it; "Interested" and links keep their own job.
+        // The title stays a button, so the keyboard works too.
+        card.addEventListener('click', function (e) {
+          if (e.target.closest('.seva-card-cta, a') || String(window.getSelection())) return;
           const open = card.classList.toggle('is-open');
           btn.setAttribute('aria-expanded', open ? 'true' : 'false');
         });

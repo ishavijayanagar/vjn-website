@@ -120,3 +120,7 @@ html body.volunteering-page .quiz-step h3 small { font-family: var(--font-sans);
 /* Larger button text. */
 html body.volunteering-page :is(.vol-btn, .seva-card-cta, .vi-submit, .quiz-continue-btn, .quiz-modal .submit-btn, .program-card-register-btn) { font-size: 1rem; }
 html body.volunteering-page .vol-tab { font-size: 0.9rem; }
+
+/* Cards with more to read open on a tap anywhere. */
+html body.volunteering-page .seva-card.has-more { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+html body.volunteering-page .seva-card.has-more:active:not(:has(.seva-card-cta:active)) { background: var(--vp-cream); }
