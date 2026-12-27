@@ -63,6 +63,8 @@ export function updateApiStatus(container, health) {
   const row = container.querySelector('[data-api-status]');
   const dot = container.querySelector('[data-api-dot]');
   if (row) row.textContent = bits.label;
+  const sum = container.querySelector('[data-api-state]');
+  if (sum) sum.textContent = bits.label;
   const prog = container.querySelector('[data-wa-progress]');
   if (prog) {
     prog.hidden = !bits.connecting;
@@ -120,8 +122,8 @@ function iosMarkup(defaultUrl, current, overridden, health, showServer = true) {
   const bits = statusBits(health);
   const dotClass = bits.connected ? 'live' : bits.warn ? 'warn' : bits.known ? 'down' : 'wait';
   return `
-    <details class="ios-block set-sec" open>
-      <summary class="ios-caption"><span>WhatsApp</span><i class="ios-dot ${dotClass}" data-api-dot></i></summary>
+    <details class="ios-block set-sec">
+      <summary class="ios-caption"><span>Connection</span><em class="wa-sum" data-api-state>${escapeHtml(bits.label)}</em><i class="ios-dot ${dotClass}" data-api-dot></i></summary>
       <div class="ios-group">
         <div class="ios-row wa-status-row">
           <span class="wa-status-copy">

@@ -1,15 +1,16 @@
 /**
- * Mode switcher for admin-promotions.html (Board | Schedule | Send | Banner | Reach).
+ * Mode switcher for admin-promotions.html (Posts | Send | Banner | Reach | More).
  */
 import {
-  showSchedulePanel,
+  showQueued,
   showSendPanel,
   refreshMessagingData,
   bootPromotionsMessaging,
   resetPromotionsBoot,
-} from './boot-promotions.js?v=41';
+} from './boot-promotions.js?v=42';
+import { renderQueued } from './pages/promo-schedule.js?v=40';
 import { installUnauthorizedRedirect, getVjnToken, ensureSandeshaAuth } from './auth-bridge.js';
-import { renderApiSettings, updateApiStatus } from './api-settings.js?v=set9';
+import { renderApiSettings, updateApiStatus } from './api-settings.js?v=set10';
 import { toast } from './toast.js';
 import { subscribe, getState, refreshHealth } from './store.js?v=34';
 import {
@@ -22,11 +23,11 @@ import './promo-relay.js?v=35';
 window.SANDESHA_EMBEDDED = true;
 window.SANDESHA_EMBEDDED_MODE = 'promotions';
 
-const MODES = ['board', 'schedule', 'send', 'banner', 'reach', 'server'];
+const MODES = ['board', 'send', 'banner', 'reach', 'server'];
 const MODE_KEY = 'promo_sandesha_mode';
 const PAGE_TITLES = {
-  board: 'Posts', schedule: 'Schedule', send: 'Compose',
-  reach: 'Reach', server: 'More', banner: 'Homepage banner',
+  board: 'Posts', send: 'New message',
+  reach: 'Reach', server: 'Profile', banner: 'Homepage banner',
 };
 let currentMode = 'board';
 let bannerUi = null;
@@ -40,7 +41,6 @@ function $(id) {
 }
 
 function panelHost(mode) {
-  if (mode === 'schedule') return $('sandeshaSchedule');
   if (mode === 'send') return $('sandeshaSend');
   if (mode === 'server') return $('sandeshaServer');
   if (mode === 'banner') return $('promoBanner');
@@ -124,28 +124,26 @@ function linkStatus() {
   return { known, on, tone: 'down', text: 'WhatsApp not connected' };
 }
 
-/** Second header line for the Sandesha tabs. Schedule writes its own month range. */
+/** Second header line for the other screens (the board writes today's date). */
 function paintKicker() {
   const el = $('dayTitle');
   if (!el) return;
-  if (currentMode === 'send') {
-    const { tone, text } = linkStatus();
-    el.innerHTML = `<span class="kicker-dot ${tone}" aria-hidden="true"></span>`;
-    el.appendChild(document.createTextNode(text));
-  } else if (currentMode === 'banner') {
-    el.textContent = '';
-  } else if (currentMode === 'reach') {
-    el.textContent = '';
-  } else if (currentMode === 'server') {
-    const user = signedInUser();
-    const name = String(user.name || '').trim();
-    const role = String(user.role || '').trim();
-    const roleLabel = role ? role.charAt(0).toUpperCase() + role.slice(1) : '';
-    el.textContent = [name, roleLabel].filter(Boolean).join(' · ') || 'Signed in';
-  }
+  if (currentMode !== 'board') el.textContent = '';
+}
+
+function paintProfile() {
+  const user = signedInUser();
+  const role = String(user.role || '').trim();
+  const name = String(user.name || user.displayName || user.username || '').trim() || 'Signed in';
+  const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+  set('profileName', name);
+  set('profileRole', role ? `${role.charAt(0).toUpperCase()}${role.slice(1)} team` : '');
+  set('profileAvatar', name.charAt(0).toUpperCase());
 }
 
 function setMode(mode) {
+  // The composer asks for 'schedule' after queueing: the queue is on Posts now.
+  if (mode === 'schedule') mode = 'board';
   if (!MODES.includes(mode)) mode = 'board';
   const prev = currentMode;
   currentMode = mode;
@@ -156,16 +154,18 @@ function setMode(mode) {
   phone?.classList.toggle('is-sandesha-mode', isSandesha);
 
   // The homepage banner lives under More, so More stays lit while it is open.
-  const tabMode = mode === 'banner' ? 'server' : mode;
+  const tabMode = mode === 'banner' ? 'server' : mode === 'send' ? 'board' : mode;
   document.querySelectorAll('[data-promo-mode]').forEach((btn) => {
     btn.classList.toggle('on', btn.dataset.promoMode === tabMode);
   });
   const title = $('pageTitle');
   if (title) title.textContent = PAGE_TITLES[mode] || 'Posts';
   const back = $('hdrBack');
-  if (back) back.hidden = mode !== 'banner';
+  if (back) {
+    back.hidden = mode !== 'banner' && mode !== 'send';
+    back.setAttribute('aria-label', mode === 'send' ? 'Back to Posts' : 'Back to Profile');
+  }
 
-  $('sandeshaSchedule')?.classList.toggle('is-active', mode === 'schedule');
   $('sandeshaSend')?.classList.toggle('is-active', mode === 'send');
   $('sandeshaServer')?.classList.toggle('is-active', mode === 'server');
   $('promoBanner')?.classList.toggle('is-active', mode === 'banner');
@@ -175,7 +175,6 @@ function setMode(mode) {
   if (dayTitle) {
     if (isSandesha) {
       if (!boardKicker) boardKicker = dayTitle.textContent || '';
-      // Schedule sets its own kicker to the month range it is showing.
       paintKicker();
     } else if (boardKicker) {
       dayTitle.textContent = boardKicker;
@@ -183,15 +182,15 @@ function setMode(mode) {
     }
   }
 
-  if (mode === 'schedule') {
-    clearPanelError('schedule');
-    const host = $('sandeshaSchedule');
-    if (host && !host.querySelector('.listrow, .empty, .sandesha-auth-err')) {
-      host.innerHTML = panelSkeleton('schedule');
+  const waState = $('waState');
+  if (waState) waState.hidden = mode !== 'board' || !(linkStatus().known && !linkStatus().on);
+
+  if (mode === 'board') {
+    if (prev !== 'board') {
+      activityMod?.closePromoActivity();
+      window.dispatchEvent(new CustomEvent('promo:board-show'));
     }
-    showSchedulePanel().catch((err) => {
-      showPanelError('schedule', err?.message || 'Could not load schedule');
-    });
+    showQueued().catch(() => {});
   } else if (mode === 'send') {
     clearPanelError('send');
     const host = $('sandeshaSend');
@@ -201,7 +200,7 @@ function setMode(mode) {
     showSendPanel().catch((err) => {
       showPanelError('send', err?.message || 'Could not load send');
     });
-  } else   if (mode === 'banner') {
+  } else if (mode === 'banner') {
     const host = $('promoBanner');
     ensureBannerForm().then(() => {
       if (!host) return;
@@ -213,18 +212,19 @@ function setMode(mode) {
   } else if (mode === 'reach') {
     const host = $('sandeshaReach');
     if (host) {
-      import('./pages/promo-reach.js?v=3').then((m) => m.renderPromoReach(host)).catch((err) => {
+      import('./pages/promo-reach.js?v=4').then((m) => m.renderPromoReach(host)).catch((err) => {
         showPanelError('reach', err?.message || 'Could not load reach');
       });
     }
   } else if (mode === 'server') {
+    paintProfile();
     pollHealth();
     import('./promo-activity.js?v=detail3').then((m) => {
       activityMod = m;
       m.bindPromoActivity();
     }).catch(() => {});
-    import('./pages/promo-planning-settings.js?v=3').then((m) => m.renderPromoPlanningSettings($('promoPlanningHost'))).catch(() => {});
-    import('./pages/promo-sets.js?v=37').then((m) => m.renderPromoSets($('promoSetsHost'))).catch(() => {});
+    import('./pages/promo-planning-settings.js?v=5').then((m) => m.renderPromoPlanningSettings($('promoPlanningHost'))).catch(() => {});
+    import('./pages/promo-sets.js?v=38').then((m) => m.renderPromoSets($('promoSetsHost'))).catch(() => {});
     const host = $('sandeshaApiHost') || $('sandeshaServer');
     if (host) {
       renderApiSettings(host, {
@@ -234,14 +234,11 @@ function setMode(mode) {
         onSaved: async () => {
           resetPromotionsBoot();
           await bootPromotionsMessaging();
-          if (currentMode === 'schedule') showSchedulePanel().catch(() => {});
+          if (currentMode === 'board') showQueued().catch(() => {});
           if (currentMode === 'send') showSendPanel().catch(() => {});
         },
       });
     }
-  } else if (mode === 'board' && prev !== 'board') {
-    activityMod?.closePromoActivity();
-    window.dispatchEvent(new CustomEvent('promo:board-show'));
   } else if (mode !== 'server') {
     activityMod?.closePromoActivity();
   }
@@ -255,7 +252,9 @@ function bindModeBar() {
   document.querySelectorAll('[data-promo-open]').forEach((btn) => {
     btn.addEventListener('click', () => setMode(btn.dataset.promoOpen));
   });
-  $('hdrBack')?.addEventListener('click', () => setMode('server'));
+  $('hdrBack')?.addEventListener('click', () => setMode(currentMode === 'send' ? 'board' : 'server'));
+  $('waState')?.addEventListener('click', () => setMode('server'));
+  window.addEventListener('promo:board-rendered', renderQueued);
   document.addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-wa-link-settings]');
     if (!btn) return;
@@ -311,12 +310,13 @@ function resumeQueueJobs() {
 function syncSandeshaDot() {
   const health = getState().health;
   const { known, on } = linkStatus();
-  // Only a broken link earns a badge; a healthy one needs no attention.
-  const dot = $('sandeshaDot');
-  if (dot) dot.hidden = !(known && !on);
-  const composeTab = document.querySelector('.tabbar [data-promo-mode="send"]');
-  if (composeTab) {
-    composeTab.setAttribute('aria-label', known && !on ? 'Compose — WhatsApp not connected' : 'Compose');
+  // WhatsApp is mentioned only when the link is broken.
+  const state = $('waState');
+  if (state) {
+    const { tone, text } = linkStatus();
+    state.hidden = !(known && !on && currentMode === 'board');
+    state.dataset.tone = tone;
+    state.lastElementChild.textContent = text;
   }
   paintKicker();
   updateApiStatus($('sandeshaApiHost'), health);
@@ -434,11 +434,12 @@ else window.addEventListener('load', wirePromoNotifications, { once: true });
 
 window.addEventListener('sandesha:refresh', async () => {
   if (currentMode === 'board') {
+    await refreshMessagingData();
     window.dispatchEvent(new CustomEvent('promo:board-show'));
+    renderQueued();
     return;
   }
   await refreshMessagingData();
-  if (currentMode === 'schedule') showSchedulePanel().catch(() => {});
 });
 
 /** More open: follow WhatsApp's connect progress closely, then relax once linked. */
@@ -456,21 +457,20 @@ function pollHealth() {
   }, connected ? 20000 : loading ? 1500 : 6000);
 }
 
-/** Keep Schedule / Reach in step with the server while the tab stays open. */
+/** Keep queued messages / Reach in step with the server while the tab stays open. */
 function startLiveRefresh() {
   if (liveRefreshTimer) return;
   const tick = async () => {
     if (document.hidden || !getVjnToken()) return;
-    if (currentMode === 'schedule') {
+    if (currentMode === 'board') {
       try {
         await refreshMessagingData();
-        const { renderPromoSchedule } = await import('./pages/promo-schedule.js?v=39');
-        renderPromoSchedule();
+        renderQueued();
       } catch { /* toast inside refresh */ }
     } else if (currentMode === 'reach') {
       const host = $('sandeshaReach');
       if (host?.classList.contains('is-active')) {
-        const { renderPromoReach } = await import('./pages/promo-reach.js?v=3');
+        const { renderPromoReach } = await import('./pages/promo-reach.js?v=4');
         renderPromoReach(host);
       }
     }
@@ -496,14 +496,14 @@ window.addEventListener('promo:compose', async (ev) => {
 window.addEventListener('promo:edit-post', () => setMode('board'));
 
 window.addEventListener('sandesha:reauth', () => {
-  if (currentMode === 'schedule') showSchedulePanel().catch(() => {});
+  if (currentMode === 'board') showQueued().catch(() => {});
   else if (currentMode === 'send') showSendPanel().catch(() => {});
 });
 
 window.addEventListener('sandesha:auth-failed', (ev) => {
   const msg = ev.detail?.message || 'Messaging session expired';
   toast(msg, 'err');
-  if (currentMode === 'schedule' || currentMode === 'send') {
+  if (currentMode === 'send') {
     showPanelError(currentMode, msg);
   } else if (!getVjnToken()) {
     window.location.replace('admin.html?next=admin-promotions.html');

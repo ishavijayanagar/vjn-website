@@ -283,6 +283,36 @@ const PLANNING_ACTOR = { role: 'promotions', name: 'Planning group' };
 
 const TIME_EXAMPLES = '*9am* · *9:30am* · *14:30* · *9am tomorrow* · *9am monday*';
 
+const HELP_QUESTION =
+  'What would you like to do?\n\n' +
+  '• *Send a post* — swipe → Reply on it, then `@sandesha send` (or `send now`, `send at 6pm today`)\n' +
+  '• *See scheduled* — `@sandesha queue`\n' +
+  '• *Remove one* — `@sandesha cancel 1`';
+
+const CHEERS = [
+  "Let's make it happen! 🙏",
+  'Off it goes! 🚀',
+  'Onwards! ✨',
+  'All set, here we go! 💪',
+  'Spreading the word! 📣',
+  'Consider it in motion! 🎉',
+];
+
+/** A random send-off added under each success message. */
+const cheer = () => CHEERS[Math.floor(Math.random() * CHEERS.length)];
+
+/** One readable line saying why something failed. */
+const reasonOf = (err) => String(err?.message || err || 'unknown error').split('\n')[0].slice(0, 200);
+
+/** Commands the rules read exactly; anything wordier goes to the AI first. */
+function isExactCommand(body) {
+  const t = stripMentionTokens(body).toLowerCase().replace(/[!.]+$/, '').trim();
+  return isCancel(t)
+    || !!parsePlanningQueueCommand(t)
+    || /^(\d+|yes|no)$/.test(t)
+    || /^send(\s+(this|it|that)(\s+one)?(\s+out)?)?(\s+now|\s+at\s+\d{1,2}([.:]\d{2})?\s*(am|pm)?(\s+(today|tomorrow))?)?(\s+to\s+[\w-]+)?$/.test(t);
+}
+
 /** What to type next, for a reply that did not fit the step the wizard is waiting on. */
 function wrongReplyGuide(session) {
   const stop = 'To stop: *cancel*';
@@ -303,6 +333,9 @@ function wrongReplyGuide(session) {
       '*2* — schedule for later\n\n' +
       stop
     );
+  }
+  if (session.step === 'await_confirm') {
+    return `Reply *1* for yes, or *2* to change.\n${stop}`;
   }
   if (session.step === 'await_time') {
     return (
@@ -351,6 +384,14 @@ function createPlanningSendWizard(deps) {
   } = deps;
 
   const configuredOperators = normalizeOperatorAllowlist(configuredOperator, normalizePhoneDigits);
+  const { interpret } = deps;
+
+  function parseWhen(timeStr) {
+    const m = String(timeStr || '').match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/);
+    if (!m) return parseScheduleTime ? parseScheduleTime(timeStr) : null;
+    const at = new Date(`${m[1]}T${m[2]}:00+05:30`);
+    return at.getTime() > Date.now() ? at : null;
+  }
 
   async function handleQueueCommand(msg) {
     const cmd = parsePlanningQueueCommand(msg.body);
@@ -377,7 +418,7 @@ function createPlanningSendWizard(deps) {
       const preview = String(target.message || '(media)').replace(/\s+/g, ' ').trim();
       const short = preview.length > 40 ? `${preview.slice(0, 40)}…` : preview;
       if (ok) {
-        await botReply(msg, `Cancelled *#${cmd.num}*: "${short}" → ${target.target}`);
+        await botReply(msg, `Cancelled *#${cmd.num}*: "${short}" → ${target.target}\n${cheer()}`);
       } else {
         await botReply(msg, `Could not cancel *#${cmd.num}* — it may have already gone out.`);
       }
@@ -527,7 +568,7 @@ function createPlanningSendWizard(deps) {
   }
 
   async function executeSchedule(msg, session, timeStr) {
-    const runAt = parseScheduleTime(timeStr);
+    const runAt = parseWhen(timeStr);
     if (!runAt) {
       await botReply(msg, wrongReplyGuide({ step: 'await_time' }));
       // Keep everything the wizard knows, so the corrected time still has its set and draft.
@@ -594,7 +635,7 @@ function createPlanningSendWizard(deps) {
     const timeUntil = formatTimeUntil(runAt);
     await botReply(
       msg,
-      `Scheduled! ✅\n"${schedule.message.substring(0, 80)}${schedule.message.length > 80 ? '…' : ''}" → *${setKey}* (set)\nWill send: ${runAt.toLocaleString()}\n(${timeUntil})`,
+      `Scheduled! ✅\n"${schedule.message.substring(0, 80)}${schedule.message.length > 80 ? '…' : ''}" → *${setKey}* (set)\nWill send: ${runAt.toLocaleString()}\n(${timeUntil})\n\n${cheer()}`,
     );
   }
 
@@ -629,6 +670,17 @@ function createPlanningSendWizard(deps) {
 
     const runSession = { ...session, setKey };
 
+    // Anything the AI read is repeated back before it goes out.
+    if (session.viaAi && (session.when === 'now' || (session.when === 'schedule' && parseWhen(session.timeStr)))) {
+      const at = session.when === 'now' ? null : parseWhen(session.timeStr).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+      });
+      const preview = String(session.messageText || '(flyer)').replace(/\s+/g, ' ').slice(0, 80);
+      touchSession(chatId, operatorId, { ...runSession, step: 'await_confirm', action: 'send' });
+      await botReply(msg, `Send this to *${setKey}* (${outward} group${outward === 1 ? '' : 's'}) ${at ? `on *${at}*` : '*now*'}?\n"${preview}"\n\n*1* — yes\n*2* — change\n\nTo stop: *cancel*`);
+      return true;
+    }
+
     if (session.when === 'now') {
       clearSession(chatId, operatorId);
       await executeSendNow(msg, runSession);
@@ -636,7 +688,7 @@ function createPlanningSendWizard(deps) {
     }
 
     if (session.when === 'schedule' && session.timeStr) {
-      const runAt = parseScheduleTime ? parseScheduleTime(session.timeStr) : null;
+      const runAt = parseWhen(session.timeStr);
       if (!runAt) {
         await botReply(
           msg,
@@ -652,6 +704,143 @@ function createPlanningSendWizard(deps) {
 
     touchSession(chatId, operatorId, { step: 'await_when', setKey });
     await botReply(msg, `Set: *${setKey}* (${outward} groups)\n\nReply with *only*:\n*1* — send now\n*2* — schedule for later\n\nTo stop: *cancel*`);
+    return true;
+  }
+
+  /** The quoted post, ready to send: its text, saved flyer and set list. Replies and returns null if it cannot be. */
+  async function prepareDraft(msg, chat, quotedMsg) {
+    const bundle = await resolveQuotedTextBundle(quotedMsg);
+    const messageText = (bundle.text || bundle.inlineText || bundle.companionText || '').trim();
+    if (!messageText && !quotedMsg.hasMedia) {
+      await botReply(msg, '❌ Quoted message has no text or media to send.');
+      return null;
+    }
+
+    const menu = formatSetsMenu(loadSets(), getPlanningGroupJid?.());
+    if (menu.setKeys.length === 0) {
+      await botReply(msg, menu.text);
+      return null;
+    }
+
+    let sourcePromoId = null;
+    if (findPromoIdByMessage && messageText) {
+      sourcePromoId = findPromoIdByMessage(messageText) || null;
+      if (sourcePromoId) log(`[PLANNING] Linked draft to board post ${sourcePromoId}`);
+    }
+
+    const quotedStanzaId = stanzaIdFromMsg?.(quotedMsg) || null;
+    let filePath = null;
+    if (quotedMsg.hasMedia) {
+      filePath = await ensurePlanningMediaFile(
+        { filePath: null, quotedStanzaId, hadMedia: true },
+        quotedMsg,
+        async () => getQuotedMessageSafe(msg, chat),
+      );
+      if (!filePath) {
+        await botReply(msg, MEDIA_REQUIRED_REPLY);
+        return null;
+      }
+    }
+
+    return {
+      menu,
+      patch: {
+        step: 'await_set',
+        setKeys: menu.setKeys,
+        triggerMsgId: msgSerializedId(msg),
+        messageText,
+        quotedMsgId: msgSerializedId(quotedMsg),
+        quotedStanzaId,
+        sourcePromoId,
+        filePath,
+        hadMedia: !!quotedMsg.hasMedia,
+      },
+    };
+  }
+
+  const STEP_QUESTIONS = {
+    await_set: 'which set to send to',
+    await_when: 'send now (1) or later (2)',
+    await_time: 'what time',
+    await_confirm: 'to confirm the send (yes or change)',
+  };
+
+  /** A free-worded mention. False when the AI cannot answer, so the built-in commands take over. */
+  async function handleWithAi(msg, operatorId, chat) {
+    const chatId = chatIdFor(msg, chat);
+    const session = getSession(chatId, operatorId);
+    const quotedMsg = await getQuotedMessageSafe(msg, chat);
+    // Replying to the bot's own question is a follow-up, not a new post.
+    const draftMsg = quotedMsg && !(isBotReplyText && getQuotedText && isBotReplyText(getQuotedText(quotedMsg))) ? quotedMsg : null;
+    const sets = loadSets();
+
+    let ai;
+    try {
+      ai = await interpret({
+        text: stripMentionTokens(msg.body),
+        setKeys: Object.keys(sets || {}),
+        now: new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).slice(0, 16)
+          + ` (${new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long' })})`,
+        hasDraft: !!(draftMsg || session),
+        step: session ? STEP_QUESTIONS[session.step] : null,
+      });
+    } catch (err) {
+      log(`[PLANNING] AI unavailable, using commands: ${err.message}`);
+      return false;
+    }
+
+    if (ai.intent === 'queue') {
+      await botReply(msg, formatQueueMenu(listUpcomingSchedules(loadSchedules)));
+      return true;
+    }
+
+    if (ai.intent === 'stop' && session) {
+      clearSession(chatId, operatorId);
+      await botReply(msg, 'Planning send cancelled.');
+      return true;
+    }
+
+    if (ai.intent === 'cancel_item') {
+      const rows = listUpcomingSchedules(loadSchedules);
+      const target = ai.number ? rows[ai.number - 1] : null;
+      if (!target) {
+        await botReply(msg, `Which one should I remove?\n\n${formatQueueMenu(rows)}`);
+        return true;
+      }
+      clearSession(chatId, operatorId);
+      touchSession(chatId, operatorId, { step: 'await_confirm', action: 'remove', cancelId: target.id });
+      const preview = String(target.message || '(media)').replace(/\s+/g, ' ').slice(0, 60);
+      await botReply(msg, `Remove "${preview}" → *${target.target}*?\n\n*1* — yes\n*2* — no`);
+      return true;
+    }
+
+    if (ai.intent !== 'send') {
+      await botReply(msg, ai.reply ? `${ai.reply}\n\n${HELP_QUESTION}` : HELP_QUESTION);
+      return true;
+    }
+
+    let current = session && session.action !== 'remove' ? session : null;
+    if (draftMsg) {
+      const draft = await prepareDraft(msg, chat, draftMsg);
+      if (!draft) return true;
+      clearSession(chatId, operatorId);
+      current = draft.patch;
+    }
+    if (!current) {
+      await botReply(msg, 'Which post should I send? Swipe → Reply on it, then tag me with the set and time.');
+      return true;
+    }
+
+    const next = touchSession(chatId, operatorId, {
+      ...current,
+      when: ai.when || current.when || null,
+      timeStr: ai.time || (ai.when === 'now' ? null : current.timeStr || null),
+      viaAi: true,
+    });
+    const setKey = ai.set || next.setKey;
+    if (setKey) return proceedAfterSetKey(msg, operatorId, chat, next, setKey);
+    touchSession(chatId, operatorId, { step: 'await_set' });
+    await botReply(msg, formatSetsMenu(sets, getPlanningGroupJid?.()).text);
     return true;
   }
 
@@ -673,53 +862,10 @@ function createPlanningSendWizard(deps) {
       return true;
     }
 
-    const bundle = await resolveQuotedTextBundle(quotedMsg);
-    const messageText = (bundle.text || bundle.inlineText || bundle.companionText || '').trim();
-    if (!messageText && !quotedMsg.hasMedia) {
-      await botReply(msg, '❌ Quoted message has no text or media to send.');
-      return true;
-    }
-
-    const sets = loadSets();
-    const { text, setKeys } = formatSetsMenu(sets, getPlanningGroupJid?.());
-    if (setKeys.length === 0) {
-      await botReply(msg, text);
-      return true;
-    }
-
-    let sourcePromoId = null;
-    if (findPromoIdByMessage && messageText) {
-      sourcePromoId = findPromoIdByMessage(messageText) || null;
-      if (sourcePromoId) log(`[PLANNING] Linked draft to board post ${sourcePromoId}`);
-    }
-
-    const quotedStanzaId = stanzaIdFromMsg?.(quotedMsg) || null;
-    let filePath = null;
-    if (quotedMsg.hasMedia) {
-      filePath = await ensurePlanningMediaFile(
-        { filePath: null, quotedStanzaId, hadMedia: true },
-        quotedMsg,
-        async () => getQuotedMessageSafe(msg, chat),
-      );
-      if (!filePath) {
-        await botReply(msg, MEDIA_REQUIRED_REPLY);
-        return true;
-      }
-    }
-
-    const sessionPatch = {
-      step: 'await_set',
-      setKeys,
-      triggerMsgId: msgSerializedId(msg),
-      messageText,
-      quotedMsgId: msgSerializedId(quotedMsg),
-      quotedStanzaId,
-      sourcePromoId,
-      filePath,
-      hadMedia: !!quotedMsg.hasMedia,
-      when: parsed.when ?? null,
-      timeStr: parsed.timeStr || null,
-    };
+    const draft = await prepareDraft(msg, chat, quotedMsg);
+    if (!draft) return true;
+    const { text, setKeys } = draft.menu;
+    const sessionPatch = { ...draft.patch, when: parsed.when ?? null, timeStr: parsed.timeStr || null, viaAi: false };
 
     const hintedSet = resolveSetHint(parsed.setHint, setKeys);
     if (hintedSet) {
@@ -763,6 +909,34 @@ function createPlanningSendWizard(deps) {
     }
 
     try {
+      if (session.step === 'await_confirm') {
+        const answer = text.toLowerCase();
+        if (answer === '1' || answer === 'yes') {
+          const runSession = { ...session };
+          clearSession(chatId, operatorId);
+          if (session.action === 'remove') {
+            const ok = cancelScheduleById ? cancelScheduleById(session.cancelId) : false;
+            await botReply(msg, ok ? `Removed ✅\n${cheer()}` : '❌ Could not remove it.\nReason: it is no longer in the queue (it may have already gone out).');
+          } else if (session.when === 'now') {
+            await executeSendNow(msg, runSession);
+          } else {
+            await executeSchedule(msg, runSession, session.timeStr);
+          }
+          return true;
+        }
+        if (answer === '2' || answer === 'no') {
+          if (session.action === 'remove') {
+            clearSession(chatId, operatorId);
+            await botReply(msg, 'Kept it.');
+            return true;
+          }
+          touchSession(chatId, operatorId, { step: 'await_set', setKey: null, when: null, timeStr: null, viaAi: false });
+          await botReply(msg, formatSetsMenu(loadSets(), getPlanningGroupJid?.()).text);
+          return true;
+        }
+        return guide();
+      }
+
       if (session.step === 'await_set') {
         const setKey = parseSetChoice(text, session.setKeys);
         if (!setKey) return guide();
@@ -799,12 +973,22 @@ function createPlanningSendWizard(deps) {
     } catch (err) {
       log(`[PLANNING] wizard error: ${err.message}`);
       clearSession(chatId, operatorId);
-      await botReply(msg, `Error: ${err.message}`);
+      await botReply(msg, `❌ That did not work.\nReason: ${reasonOf(err)}`);
       return true;
     }
   }
 
   async function handleIngress(msg, chat) {
+    try {
+      return await routeIngress(msg, chat);
+    } catch (err) {
+      log(`[PLANNING] error: ${err.message}`);
+      await botReply(msg, `❌ That did not work.\nReason: ${reasonOf(err)}`);
+      return true;
+    }
+  }
+
+  async function routeIngress(msg, chat) {
     if (!configuredOperators.length) return false;
     if ((msg.body || '').includes('Reply to the draft first')) return false;
 
@@ -817,6 +1001,16 @@ function createPlanningSendWizard(deps) {
     if (!operatorId) return false;
 
     const chatId = chatIdFor(msg, chat);
+    const mentioned = isSandeshaMentioned(msg, getMyNumber?.(), mentionAliases, normalizePhoneDigits);
+
+    if (mentioned && interpret && stripMentionTokens(msg.body) && !isExactCommand(msg.body)) {
+      // An exact set name or a readable time, typed as an answer, needs no AI.
+      const session = getSession(chatId, operatorId);
+      const text = stripMentionTokens(msg.body);
+      const isAnswer = (session?.step === 'await_set' && parseSetChoice(text, session.setKeys))
+        || (session?.step === 'await_time' && parseScheduleTime?.(text));
+      if (!isAnswer && await handleWithAi(msg, operatorId, chat)) return true;
+    }
 
     if (await handleQueueCommand(msg)) return true;
 
@@ -840,9 +1034,9 @@ function createPlanningSendWizard(deps) {
       return true;
     }
 
-    if (!parsePlanningCommand(msg.body).ok) return false;
+    if (!mentioned) return false;
 
-    if (isSandeshaMentioned(msg, getMyNumber?.(), mentionAliases, normalizePhoneDigits)) {
+    if (parsePlanningCommand(msg.body).ok) {
       await botReply(
         msg,
         'Reply to the draft (swipe → Reply), then e.g.\n`@sandesha send this` (or `send it`)\n`@sandesha send this now`\n`@sandesha send this at 6pm today`\n`@sandesha send this now to vjn_sub_center_grps`\n\n*@sandesha queue* · *@sandesha cancel 1* (scheduled sends)',
@@ -850,7 +1044,9 @@ function createPlanningSendWizard(deps) {
       return true;
     }
 
-    return false;
+    // A tag never goes unanswered.
+    await botReply(msg, HELP_QUESTION);
+    return true;
   }
 
   return { handleSession, tryStartFromTrigger, handleIngress, handleSessionForOperator: handleSession };
@@ -859,6 +1055,8 @@ function createPlanningSendWizard(deps) {
 module.exports = {
   PLANNING_ACTOR,
   createPlanningSendWizard,
+  cheer,
+  reasonOf,
   parsePlanningCommand,
   parsePlanningQueueCommand,
   listUpcomingSchedules,

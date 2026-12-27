@@ -1,8 +1,6 @@
 /**
- * Schedule screen for admin-promotions.html.
- *
- * A week rail over day-grouped rows, in the same paper-and-ink language as
- * the board. A tap reopens the editor that wrote the message.
+ * Queued WhatsApp messages on the Posts screen of admin-promotions.html.
+ * A tap reopens the editor that wrote the message.
  */
 import { api, escapeHtml, escapeAttr } from '../api.js';
 import { getState, jidToName } from '../store.js?v=34';
@@ -12,19 +10,13 @@ import { inQuiet, hourLabel, currentQuiet } from '../quiet-hours.js?v=1';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEK_LEN = 7;
 const ARM_MS = 3000;
 
 const X_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 const CLIP_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.05 12.2 20.3a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg>';
 
-let jumpedKey = '';
 let armedId = '';
 let armTimer = 0;
-
-function panel() {
-  return document.getElementById('sandeshaSchedule');
-}
 
 function pad2(n) {
   return (n < 10 ? '0' : '') + n;
@@ -75,44 +67,12 @@ function targetLabel(entry) {
   return jidToName(name);
 }
 
-function monthRange(days) {
-  if (!days.length) return '';
-  const first = days[0];
-  const last = days[days.length - 1];
-  const left = MONTHS[first.getMonth()];
-  const right = MONTHS[last.getMonth()];
-  const year = last.getFullYear();
-  return left === right ? `${left} ${year}` : `${left} — ${right} ${year}`;
-}
-
-function setKicker(text) {
-  const el = document.getElementById('dayTitle');
-  if (el && text) el.textContent = text;
-}
-
 function sortedSchedules() {
   const { schedules } = getState();
   return [...(schedules || [])]
     .map((s) => ({ ...s, when: new Date(s.runAt) }))
     .filter((s) => !Number.isNaN(s.when.getTime()))
     .sort((a, b) => a.when - b.when);
-}
-
-function weekHtml(days, counts, todayKey) {
-  return days
-    .map((date) => {
-      const key = dayKey(date);
-      const n = counts.get(key) || 0;
-      const pips = Array.from({ length: Math.min(n, 3) }, () => '<i></i>').join('');
-      return `
-      <button type="button" data-jump="${key}" aria-pressed="${key === jumpedKey}"
-              class="${key === todayKey ? 'is-today' : ''}" ${n ? '' : 'disabled'}>
-        <div class="d">${DAYS[date.getDay()]}</div>
-        <div class="n">${pad2(date.getDate())}</div>
-        <div class="pips">${pips}</div>
-      </button>`;
-    })
-    .join('');
 }
 
 // Sandesha sends nothing inside the quiet hours (set by the admin), so a row
@@ -166,57 +126,39 @@ function pendingHtml() {
     .join('');
 }
 
-export function renderPromoSchedule() {
-  const host = panel();
+/**
+ * Queued messages that have no program post (the board lists those itself),
+ * drawn under the board's Upcoming list.
+ */
+export function renderQueued() {
+  const host = document.getElementById('queuedHost');
   if (!host) return;
 
   const now = new Date();
   const first = startOfDay(now);
-  const days = Array.from({ length: WEEK_LEN }, (_, i) => {
-    const d = new Date(first);
-    d.setDate(d.getDate() + i);
-    return d;
-  });
-  const todayKey = dayKey(days[0]);
-  const tomorrowKey = dayKey(days[1]);
+  const todayKey = dayKey(first);
+  const tomorrow = new Date(first);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowKey = dayKey(tomorrow);
 
-  const list = sortedSchedules();
-  const counts = new Map();
-  for (const entry of list) {
-    const key = dayKey(entry.when);
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-
-  setKicker(monthRange(days));
-
+  const list = sortedSchedules().filter((s) => !s.sourceId);
   const pending = pendingHtml();
-  if (!list.length && pending) {
-    host.innerHTML = `<div class="week">${weekHtml(days, counts, todayKey)}</div>${pending}`;
-    bind(host);
-    return;
-  }
-  if (!list.length) {
-    host.innerHTML = `
-      <div class="week">${weekHtml(days, counts, todayKey)}</div>
-      <div class="empty">
-        <div class="mark-art">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-        </div>
-        <h3>Nothing scheduled</h3>
-        <button type="button" class="link" data-goto-compose>Write a message</button>
-      </div>`;
-    bind(host);
+  // "Nothing coming up" is wrong once a message is listed below it.
+  const empty = host.previousElementSibling;
+  if (empty?.classList.contains('empty')) empty.hidden = !!(list.length || pending);
+  if (!list.length && !pending) {
+    host.innerHTML = '';
     return;
   }
 
-  const parts = [`<div class="week">${weekHtml(days, counts, todayKey)}</div>`, pending];
+  const parts = ['<div class="queued-h">Messages</div>', pending];
   let openKey = '';
   for (const entry of list) {
     const key = dayKey(entry.when);
     if (key !== openKey) {
       openKey = key;
       parts.push(
-        `<div class="groupline" data-day="${key}">${escapeHtml(groupLabel(entry.when, todayKey, tomorrowKey))}</div>`,
+        `<div class="groupline">${escapeHtml(groupLabel(entry.when, todayKey, tomorrowKey))}</div>`,
       );
     }
     parts.push(rowHtml(entry, now));
@@ -257,33 +199,6 @@ function disarm() {
 }
 
 function bind(host) {
-  host.querySelectorAll('[data-jump]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const key = btn.dataset.jump;
-      jumpedKey = jumpedKey === key ? '' : key;
-      host.querySelectorAll('[data-jump]').forEach((other) => {
-        other.setAttribute('aria-pressed', String(other.dataset.jump === jumpedKey));
-      });
-      if (!jumpedKey) return;
-      const target = host.querySelector(`.groupline[data-day="${key}"]`);
-      const scroller = host.closest('.promo-panel') || host;
-      if (!target) return;
-      // scrollIntoView would also scroll the page behind the phone frame, so
-      // move the panel's own scroller and leave room for the sticky day rail.
-      const rail = host.querySelector('.week');
-      const offset =
-        target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      scroller.scrollTo({
-        top: Math.max(0, scroller.scrollTop + offset - (rail?.offsetHeight || 0) - 8),
-        behavior: 'smooth'
-      });
-    });
-  });
-
-  host.querySelector('[data-goto-compose]')?.addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('promo:compose', { detail: { later: true } }));
-  });
-
   host.querySelectorAll('[data-open]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const entry = sortedSchedules().find((s) => String(s.id) === String(btn.dataset.open));
@@ -296,11 +211,11 @@ function bind(host) {
   host.querySelectorAll('[data-arm]').forEach((btn) => {
     btn.addEventListener('click', () => {
       armedId = btn.dataset.arm;
-      renderPromoSchedule();
+      renderQueued();
       clearTimeout(armTimer);
       armTimer = setTimeout(() => {
         disarm();
-        renderPromoSchedule();
+        renderQueued();
       }, ARM_MS);
     });
   });
@@ -321,7 +236,7 @@ function bind(host) {
         window.dispatchEvent(new CustomEvent('sandesha:refresh'));
       } catch (err) {
         toast(err.message || 'Could not cancel', 'err');
-        renderPromoSchedule();
+        renderQueued();
       }
     });
   });

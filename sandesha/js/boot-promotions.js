@@ -1,6 +1,6 @@
 /**
  * Boot Sandesha Schedule + Send panels inside admin-promotions.html.
- * The board does not call this. Schedule and Send load their own screens.
+ * The board does not call this. It asks for queued messages and the composer itself.
  */
 import {
   ensureSandeshaAuth,
@@ -44,16 +44,16 @@ export async function bootPromotionsMessaging() {
   }
 }
 
-export async function showSchedulePanel() {
+export async function showQueued() {
   await ensureSandeshaAuth();
-  const { renderPromoSchedule } = await import('./pages/promo-schedule.js?v=39');
-  if (getState().schedules.length) renderPromoSchedule();
+  const { renderQueued } = await import('./pages/promo-schedule.js?v=40');
+  if (getState().schedules.length) renderQueued();
   await refreshSchedules();
   updatePairingBanner(getState().health);
-  renderPromoSchedule();
+  renderQueued();
   // Names for the rows. The queue is already on screen.
   Promise.all([ensureGroups(), ensureSets()])
-    .then(() => renderPromoSchedule())
+    .then(() => renderQueued())
     .catch(() => {});
 }
 

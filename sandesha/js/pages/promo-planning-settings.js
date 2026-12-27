@@ -10,15 +10,9 @@ let config = null;
 let pickingGroup = false;
 let groupQuery = '';
 let saving = false;
+let dirty = false;
 let unsub = null;
 let open = false;
-
-function normalizePhones(text) {
-  return String(text || '')
-    .split(/[\n,;]+/)
-    .map((s) => s.replace(/\D/g, '').trim())
-    .filter((d) => d.length >= 10);
-}
 
 function render() {
   if (!host) return;
@@ -39,27 +33,34 @@ function render() {
     return;
   }
 
-  const groupLabel = config.groupName || config.groupJid || 'Not set';
-  const opLines = (config.operators || []).join('\n');
+  const chosen = config.groupName || config.groupJid;
+  const admins = config.operators || [];
 
   host.innerHTML = `
     <details class="ios-block set-sec promo-planning" ${open ? 'open' : ''}>
       <summary class="ios-caption"><span>Planning group</span></summary>
-      <div class="ios-group set-fields">
-        <div class="set-field">
-          <span>WhatsApp group</span>
-          <button type="button" class="ios-row-btn plan-group-pick" id="planGroupPick">
-            <span class="set-row-text"><b>${escapeHtml(groupLabel)}</b><small>${escapeHtml(config.groupJid || '')}</small></span>
-            <svg class="set-row-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
-          </button>
+      <div class="plan-body">
+        <p class="set-hint">Msg admins can send posts from this group by replying with @sandesha.</p>
+
+        <span class="plan-label">WhatsApp group</span>
+        <button type="button" class="set-item plan-group" id="planGroupPick">
+          <span class="set-tile" aria-hidden="true">${escapeHtml(chosen ? String(chosen).charAt(0).toUpperCase() : '+')}</span>
+          <span class="set-item-text"><b>${escapeHtml(chosen || 'No group chosen')}</b></span>
+          <span class="set-item-edit">${chosen ? 'Change' : 'Choose'}</span>
+        </button>
+
+        <span class="plan-label">Msg admins</span>
+        ${admins.map((phone, i) => `
+          <div class="plan-admin">
+            <span>${escapeHtml(prettyPhone(phone))}</span>
+            <button type="button" data-remove="${i}" aria-label="Remove ${escapeAttr(prettyPhone(phone))}">Remove</button>
+          </div>`).join('')}
+        <div class="plan-add">
+          <input type="tel" id="planPhone" inputmode="tel" autocomplete="off" placeholder="Phone number" aria-label="Msg admin phone number"/>
+          <button type="button" id="planAdd">Add</button>
         </div>
-        <label class="set-field">
-          <span>Operators</span>
-          <textarea id="planOperators" rows="3" autocomplete="off">${escapeHtml(opLines)}</textarea>
-        </label>
-      </div>
-      <div class="ios-group">
-        <button type="button" class="ios-row-btn set-save" id="planSave" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save planning group'}</button>
+
+        <button type="button" class="plan-save" id="planSave" ${saving || !dirty ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save'}</button>
       </div>
     </details>`;
   bindToggle();
@@ -69,7 +70,44 @@ function render() {
     pickingGroup = true;
     ensureGroups().finally(render);
   });
+  host.querySelectorAll('[data-remove]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      config = { ...config, operators: admins.filter((_, i) => i !== Number(btn.dataset.remove)) };
+      dirty = true;
+      render();
+    });
+  });
+  const input = host.querySelector('#planPhone');
+  // A typed number that was not "Added" still counts, so Save is offered at once.
+  input?.addEventListener('input', () => {
+    host.querySelector('#planSave').disabled = !dirty && !input.value.trim();
+  });
+  input?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); if (addTyped()) render(); }
+  });
+  host.querySelector('#planAdd')?.addEventListener('click', () => { if (addTyped()) render(); });
   host.querySelector('#planSave')?.addEventListener('click', save);
+}
+
+function prettyPhone(digits) {
+  const d = String(digits);
+  const m = d.match(/^(91)?(\d{5})(\d{5})$/);
+  return m ? `+91 ${m[2]} ${m[3]}` : `+${d}`;
+}
+
+/** Move the typed number into the list. False (with a toast) if it is not a phone number. */
+function addTyped() {
+  const raw = host.querySelector('#planPhone')?.value.trim();
+  if (!raw) return false;
+  let digits = raw.replace(/\D/g, '');
+  if (digits.length === 10) digits = `91${digits}`;
+  if (digits.length < 11 || digits.length > 15) {
+    toast('Enter a 10-digit phone number', 'err');
+    return false;
+  }
+  if (!config.operators.includes(digits)) config = { ...config, operators: [...config.operators, digits] };
+  dirty = true;
+  return true;
 }
 
 function pickerGroups() {
@@ -123,6 +161,7 @@ function renderGroupPicker() {
     const btn = e.target.closest('.plan-group-opt');
     if (!btn) return;
     config = { ...config, groupJid: btn.dataset.jid, groupName: btn.dataset.name };
+    dirty = true;
     pickingGroup = false;
     render();
   });
@@ -139,18 +178,20 @@ async function loadConfig() {
     config = { groupJid: '', groupName: '', operators: [], enabled: false, source: 'env' };
     toast(err?.message || 'Could not load planning settings', 'err');
   }
+  dirty = false;
   render();
 }
 
 async function save() {
   if (saving || !config) return;
-  const operators = normalizePhones(host.querySelector('#planOperators')?.value || '');
+  if (host.querySelector('#planPhone')?.value.trim() && !addTyped()) return;
+  const operators = config.operators || [];
   if (!config.groupJid) {
     toast('Choose a WhatsApp group', 'err');
     return;
   }
   if (!operators.length) {
-    toast('Add at least one operator phone', 'err');
+    toast('Add at least one Msg admin phone', 'err');
     return;
   }
   saving = true;
@@ -164,7 +205,8 @@ async function save() {
         operators,
       }),
     });
-    toast('Planning group saved — wizard updated on server', 'ok');
+    dirty = false;
+    toast('Planning group saved', 'ok');
   } catch (err) {
     toast(err?.message || 'Save failed', 'err');
   } finally {

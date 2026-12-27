@@ -7,7 +7,7 @@
   const NOTIFY_KEY = "vjn_query_notify";
   const MAX_SLOTS = 4;
   const SLOT_DEFAULTS = ["10:00", "13:00", "17:00", "20:00"];
-  const TABS = ["Today", "Tomorrow", "Events"];
+  const TABS = ["Upcoming", "Programs"];
   const THRESH = 88;
   const MAXPULL = 120;
 
@@ -43,10 +43,6 @@
   }
 
   function showBoardLoading() {
-    if (barEl) barEl.hidden = false;
-    if (fillEl) fillEl.style.transform = "scaleX(0)";
-    if (btLEl) btLEl.innerHTML = "<b>Loading</b>";
-    if (btREl) btREl.textContent = "";
     listEl.innerHTML = skeletonHtml();
     listEl.setAttribute("aria-busy", "true");
   }
@@ -70,10 +66,6 @@
   };
 
   const listEl = $("scroll");
-  const barEl = $("bar");
-  const fillEl = $("fill");
-  const btLEl = $("btL");
-  const btREl = $("btR");
   const tabsBase = $("tabsBase");
   const tabsAct = $("tabsActive");
   const COMPOSE_EXIT_MS = 320;
@@ -772,16 +764,24 @@
       });
   }
 
-  function dayList(offset, includeSent) {
-    const ymd = offset ? shiftYmd(todayYmd(), 1) : todayYmd();
-    return promosOnDate(ymd, includeSent);
+  /** Every post from today onwards, soonest first. */
+  function upcomingList() {
+    const today = todayYmd();
+    return items
+      .filter(function (item) {
+        return splitSendAt(item.send_at).date >= today;
+      })
+      .sort(function (a, b) {
+        return String(a.send_at || "").localeCompare(String(b.send_at || ""));
+      });
   }
 
-  function viewIndexForYmd(ymd) {
-    const today = todayYmd();
-    if (ymd === today) return 0;
-    if (ymd === shiftYmd(today, 1)) return 1;
-    return 2;
+  function dayLabel(ymd) {
+    if (ymd === todayYmd()) return "Today";
+    if (ymd === shiftYmd(todayYmd(), 1)) return "Tomorrow";
+    return new Date(ymd + "T12:00:00+05:30").toLocaleDateString("en-IN", {
+      weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata",
+    });
   }
 
   function readComposeDate() {
@@ -1184,7 +1184,7 @@
 
   /** Tab labels carry the day's load, so the count reads before the tap. */
   function syncTabCounts() {
-    const counts = [dayList(0, true).length, dayList(1, true).length, libraryItems().length];
+    const counts = [upcomingList().length, libraryItems().length];
     tabsBase.querySelectorAll("button").forEach(function (btn, i) {
       const n = counts[i];
       btn.innerHTML = TABS[i] + (n ? '<span class="count">' + n + "</span>" : "");
@@ -1200,9 +1200,7 @@
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
-    if (i === 0) dayTitleEl.textContent = dayTitle(0);
-    else if (i === 1) dayTitleEl.textContent = dayTitle(1);
-    else dayTitleEl.textContent = "Events";
+    dayTitleEl.textContent = dayTitle(0);
     render();
   }
 
@@ -1290,35 +1288,8 @@
     mark.innerHTML = on ? MARK_SPIN : CHK;
   }
 
-  function updateBar(list, isToday) {
-    if (!list.length) {
-      fillEl.style.transform = "scaleX(0)";
-      btLEl.innerHTML = "<b>0 posts</b> scheduled";
-      btREl.textContent = "Up to " + MAX_SLOTS;
-      return;
-    }
-    if (!isToday) {
-      fillEl.style.transform = "scaleX(0)";
-      const first = formatHmAmPm(splitSendAt(list[0].send_at).hm);
-      btLEl.innerHTML =
-        "<b>" + list.length + " post" + (list.length === 1 ? "" : "s") + "</b> scheduled";
-      btREl.textContent = "First at " + first.time + " " + first.mer;
-      return;
-    }
-    const sent = list.filter(function (p) {
-      return shownAsSent(p);
-    }).length;
-    const late = list.filter(function (p) {
-      return normalizeStatus(p.status) === "due" && !isHeld(p) && !isSending(p);
-    }).length;
-    fillEl.style.transform = "scaleX(" + sent / list.length + ")";
-    btLEl.innerHTML = "<b>" + sent + " of " + list.length + " sent</b>";
-    btREl.textContent = late ? late + " overdue" : "All caught up";
-  }
-
   function render() {
     if (!token()) {
-      barEl.hidden = true;
       listEl.innerHTML = emptyHtml(
         LOCK_ART,
         "Sign in required",
@@ -1329,8 +1300,7 @@
 
     syncTabCounts();
 
-    if (view === 2) {
-      barEl.hidden = true;
+    if (view === 1) {
       const lib = libraryItems();
       if (!lib.length) {
         listEl.innerHTML = emptyHtml(
@@ -1371,28 +1341,38 @@
       return;
     }
 
-    barEl.hidden = false;
-    const offset = view === 1 ? 1 : 0;
-    const list = dayList(offset, true);
-    updateBar(list, view === 0);
+    const list = upcomingList();
+    // Messages written without a program are filled in here by promo-shell.js.
+    const queued = '<div id="queuedHost"></div>';
 
     if (!list.length) {
-      listEl.innerHTML = emptyHtml(
-        CLK_ART,
-        view === 1 ? "Tomorrow is clear" : "Nothing goes out today",
-        "",
-        '<button type="button" class="link" data-new>Write a post</button>',
-      );
+      listEl.innerHTML =
+        emptyHtml(
+          CLK_ART,
+          "Nothing coming up",
+          "",
+          '<button type="button" class="link" data-new>Write a post</button>',
+        ) + queued;
       const start = listEl.querySelector("[data-new]");
       if (start) start.onclick = openPickSheet;
+      window.dispatchEvent(new CustomEvent("promo:board-rendered"));
       return;
     }
 
     const annotated = annotate(list);
-    listEl.innerHTML =
-      '<ul class="rail">' +
-      annotated.map(rowHTML).join("") +
-      "</ul>";
+    let html = "";
+    let openDay = "";
+    annotated.forEach(function (entry) {
+      const ymd = splitSendAt(entry.item.send_at).date;
+      if (ymd !== openDay) {
+        if (openDay) html += "</ul>";
+        openDay = ymd;
+        html += '<div class="groupline">' + esc(dayLabel(ymd)) + '</div><ul class="rail">';
+      }
+      html += rowHTML(entry);
+    });
+    listEl.innerHTML = html + "</ul>" + queued;
+    window.dispatchEvent(new CustomEvent("promo:board-rendered"));
     bindRows();
   }
 
@@ -1737,7 +1717,9 @@
     sheetEl.classList.add("is-picker");
     sheetEl.innerHTML =
       '<div class="grab"></div>' +
-      "<div class=\"sh-top\"><div><b>Choose a program</b></div></div>" +
+      "<div class=\"sh-top\"><div><b>New post</b></div></div>" +
+      '<button type="button" class="pick-plain" id="pickPlain"><b>Write a message</b><span>Not about a program</span></button>' +
+      '<div class="groupline">Or choose a program</div>' +
       '<input type="search" class="pick-search" id="pickSearch" placeholder="Search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"/>' +
       '<div id="pickList"></div>';
     const renderPick = function (q) {
@@ -1792,6 +1774,11 @@
         };
       });
     };
+    $("pickPlain").onclick = function () {
+      parkFocusOutside(sheetEl);
+      closeSheet();
+      window.dispatchEvent(new CustomEvent("promo:compose", { detail: { later: false } }));
+    };
     renderPick("");
     const search = $("pickSearch");
     if (search) {
@@ -1800,9 +1787,6 @@
       };
       search.addEventListener("input", onQuery);
       search.addEventListener("search", onQuery);
-      setTimeout(function () {
-        search.focus();
-      }, 320);
     }
     sheetEl.style.transform = "";
     scrimEl.classList.add("on");
@@ -2372,7 +2356,7 @@
       }
     }
     closeCompose();
-    if (wantSchedule) setView(viewIndexForYmd(job.ymd));
+    if (wantSchedule) setView(0);
     runComposeJob(job);
   }
 

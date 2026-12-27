@@ -21,6 +21,8 @@ function label(key) {
   return String(key || '').replace(/_/g, ' ');
 }
 
+const chats = (n) => `${n} ${n === 1 ? 'chat' : 'chats'}`;
+
 function toKey(name) {
   return String(name || '').trim().toLowerCase().replace(/\s+/g, '_');
 }
@@ -68,7 +70,7 @@ function bindToggle() {
 }
 
 function renderList() {
-  const { sets = {}, groups = [], loadError } = getState();
+  const { sets = {}, loadError } = getState();
   lastKey = listKey();
   const names = Object.keys(sets || {}).sort();
   // An older cached store.js has no setsLoaded flag: fall back to "health answered".
@@ -89,25 +91,18 @@ function renderList() {
     host.querySelector('[data-set-retry]')?.addEventListener('click', retry);
     return;
   }
-  const byJid = new Map(groups.map((g) => [g.jid, g]));
   host.innerHTML = `
     <details class="ios-block set-sec promo-sets" ${open ? 'open' : ''}>
       <summary class="ios-caption"><span>Sets</span><em>${names.length}</em></summary>
-      <div class="ios-group">
-        ${names.map((name) => {
-          const jids = sets[name] || [];
-          const ann = jids.filter((j) => byJid.get(j)?.announcement).length;
-          const sub = `${jids.length} ${jids.length === 1 ? 'chat' : 'chats'}${ann ? ` · ${ann} announcement` : ''}`;
-          return `
-            <button type="button" class="ios-row set-row" data-set-edit="${escapeAttr(name)}">
-              <span class="set-row-text"><b>${escapeHtml(label(name))}</b><small>${escapeHtml(sub)}</small></span>
-              <svg class="set-row-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
-            </button>`;
-        }).join('')}
-        <button type="button" class="ios-row set-row set-row-new" data-set-new>
-          <span class="set-row-text"><b>New set</b></span>
-          <span class="set-row-plus" aria-hidden="true">+</span>
-        </button>
+      <div class="set-list">
+        ${names.length ? '' : '<p class="set-hint">A set sends one message to many chats at once.</p>'}
+        ${names.map((name) => `
+          <button type="button" class="set-item" data-set-edit="${escapeAttr(name)}">
+            <span class="set-tile" aria-hidden="true">${escapeHtml(label(name).charAt(0).toUpperCase())}</span>
+            <span class="set-item-text"><b>${escapeHtml(label(name))}</b><small>${chats((sets[name] || []).length)}</small></span>
+            <span class="set-item-edit">Edit</span>
+          </button>`).join('')}
+        <button type="button" class="set-add" data-set-new>+ New set</button>
       </div>
     </details>`;
   bindToggle();
@@ -163,12 +158,11 @@ function pickerHtml(groups) {
   const shown = groups.filter((g) => !q || String(g.name || '').toLowerCase().includes(q));
   const section = (title, list) => (list.length ? `
     <p class="set-pick-title">${title}</p>
-    <div class="ios-group set-pick">
+    <div class="set-pick">
       ${list.map((g) => `
         <label class="set-pick-row">
+          <span class="set-pick-name">${escapeHtml(g.name || g.jid)}${g.participants ? `<small>${escapeHtml(String(g.participants))} members</small>` : ''}</span>
           <input type="checkbox" value="${escapeAttr(g.jid)}" ${editing.jids.has(g.jid) ? 'checked' : ''}/>
-          <span>${escapeHtml(g.name || g.jid)}</span>
-          ${g.participants ? `<small>${escapeHtml(String(g.participants))}</small>` : ''}
         </label>`).join('')}
     </div>` : '');
   if (!groups.length && getState().groupsLoaded === false) {
@@ -188,9 +182,9 @@ function sortedGroups() {
   return postable(getState().groups).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
 
-function countLabel() {
+function saveLabel() {
   const n = editing.jids.size;
-  return n ? `${n} selected` : '';
+  return n ? `Save set · ${chats(n)}` : 'Save set';
 }
 
 /** New / edit set: a bottom drawer over the page, so the list behind it stays put. */
@@ -203,27 +197,24 @@ function mountDrawer() {
     <div class="set-drawer-sheet" role="dialog" aria-modal="true" aria-label="${editing.original ? 'Edit set' : 'New set'}">
       <div class="set-drawer-head">
         <h3>${editing.original ? 'Edit set' : 'New set'}</h3>
-        <span class="set-drawer-count" id="setCount">${countLabel()}</span>
         <button type="button" class="set-drawer-x" data-set-cancel aria-label="Close">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
       <div class="set-drawer-body">
-        <div class="ios-group set-fields">
-          <label class="set-field">
-            <span>Name</span>
-            <input type="text" id="setName" value="${escapeAttr(editing.name)}" maxlength="40" autocomplete="off"/>
-          </label>
-          <label class="set-field">
-            <span>Search</span>
-            <input type="search" id="setSearch" placeholder="Search groups" autocomplete="off"/>
-          </label>
-        </div>
+        <label class="set-input">
+          <span>Set name</span>
+          <input type="text" id="setName" value="${escapeAttr(editing.name)}" maxlength="40" autocomplete="off" placeholder="e.g. Seva teams"/>
+        </label>
+        <label class="set-input">
+          <span>Chats in this set</span>
+          <input type="search" id="setSearch" placeholder="Search groups" autocomplete="off"/>
+        </label>
         <div id="setPicker">${pickerHtml(sortedGroups())}</div>
       </div>
       <div class="set-drawer-foot">
         ${editing.original ? '<button type="button" class="set-drawer-del" id="setDelete">Delete</button>' : ''}
-        <button type="button" class="set-drawer-save" id="setSave">Save set</button>
+        <button type="button" class="set-drawer-save" id="setSave">${saveLabel()}</button>
       </div>
     </div>`;
   document.body.appendChild(drawer);
@@ -242,7 +233,7 @@ function mountDrawer() {
     if (!cb) return;
     if (cb.checked) editing.jids.add(cb.value);
     else editing.jids.delete(cb.value);
-    drawer.querySelector('#setCount').textContent = countLabel();
+    drawer.querySelector('#setSave').textContent = saveLabel();
   });
   drawer.querySelector('#setSave').addEventListener('click', save);
   drawer.querySelector('#setDelete')?.addEventListener('click', remove);
@@ -254,7 +245,7 @@ function setBusy(on, deletingNow = false) {
   deleting = deletingNow;
   const saveBtn = drawer?.querySelector('#setSave');
   const delBtn = drawer?.querySelector('#setDelete');
-  if (saveBtn) { saveBtn.disabled = on; saveBtn.textContent = on && !deletingNow ? 'Saving…' : 'Save set'; }
+  if (saveBtn) { saveBtn.disabled = on; saveBtn.textContent = on && !deletingNow ? 'Saving…' : saveLabel(); }
   if (delBtn) { delBtn.disabled = on; delBtn.textContent = deletingNow ? 'Deleting…' : 'Delete'; }
 }
 

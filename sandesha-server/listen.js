@@ -26,7 +26,8 @@ const { createApiHandlers } = require('./api-handlers');
 const { createSettingsWizard } = require('./settings');
 const { createBulkSendWizard } = require('./bulk-send');
 const { createBulkAddMembersWizard } = require('./bulk-add-members');
-const { createPlanningSendWizard, parsePlanningOperators } = require('./planning-send');
+const { createPlanningSendWizard, parsePlanningOperators, cheer, reasonOf } = require('./planning-send');
+const { createPlanningAi } = require('./planning-ai');
 const { tryComplimentReply } = require('./compliment-reply');
 const { createPlanningMedia } = require('./planning-media');
 const planningConfig = require('./planning-config');
@@ -363,6 +364,7 @@ function mountPlanningSendWizard(c) {
     findCachedMediaByStanza: (stanza) => planningMedia.findCachedPathForStanza(stanza),
     stanzaIdFromMsg: (msg) => planningMedia.stanzaId(msg),
     cancelScheduleById: cancelPlanningScheduleById,
+    interpret: createPlanningAi({ apiKey: process.env.OPENROUTER_API_KEY, models: process.env.OPENROUTER_MODEL, zdr: process.env.OPENROUTER_ZDR === '1', log }),
   });
   if (settings.operators.length && planningGroupJid) {
     log(`Planning-group @sandesha send wizard enabled (${settings.groupName || planningGroupJid})`);
@@ -2922,6 +2924,7 @@ async function runPlanningSetFanOut({ setKey, targets, replyMsg, deliver: delive
   const deliver = sendContext ? (target) => withSendContext(sendContext, () => deliverRaw(target)) : deliverRaw;
   let sent = 0;
   let failed = 0;
+  const reasons = new Set();
   for (let i = 0; i < targets.length; i++) {
     try {
       await deliver(targets[i]);
@@ -2929,17 +2932,31 @@ async function runPlanningSetFanOut({ setKey, targets, replyMsg, deliver: delive
       log(`[PLANNING-SEND] ${sent}/${targets.length} → ${targets[i]}`);
     } catch (err) {
       failed++;
+      reasons.add(reasonOf(err));
       log(`[PLANNING-SEND] failed ${targets[i]}: ${err.message}`);
     }
     if (i < targets.length - 1) await safety.sendGap();
   }
   if (!sent) {
-    await botReply(replyMsg, `❌ Could not send to any group in "${setKey}". Check Sandesha is admin in those groups.`);
+    await botReply(replyMsg, `❌ Could not send to any group in "${setKey}".\nReason: ${[...reasons].slice(0, 3).join('; ')}`);
     return;
   }
   let summary = `✅ Done: ${sent}/${targets.length} groups in *${setKey}*`;
-  if (failed) summary += `\n⚠️ ${failed} failed — check logs or admin access.`;
+  if (failed) summary += `\n⚠️ ${failed} failed.\nReason: ${[...reasons].slice(0, 3).join('; ')}`;
+  else summary += `\n\n${cheer()}`;
   await botReply(replyMsg, summary);
+}
+
+/** A send arranged in the planning group failed later: say so there, with the reason. */
+async function tellPlanningGroup(text) {
+  if (!planningGroupJid) return;
+  const full = formatBotReply(text);
+  trackReply(full);
+  try {
+    await client.sendMessage(planningGroupJid, full);
+  } catch (err) {
+    log(`[PLANNING] could not post the failure: ${err.message}`);
+  }
 }
 
 /** Send copy saved at wizard start when WhatsApp can no longer load the quoted draft. */
@@ -5211,6 +5228,9 @@ async function runSchedulerCheck() {
             sentScheduleIds.delete(schedule.id);
             // Notify on the first failure and on giving up — not every retry.
             const notify = attempts === 1 || gaveUp;
+            if (notify && schedule.source === 'planning-group') {
+              void tellPlanningGroup(`❌ Scheduled send to *${label}* failed.\n"${preview}"\nReason: ${reasonOf(err)}\n${gaveUp ? 'I have stopped trying. Send it by hand or press Retry.' : 'I will try again.'}`);
+            }
             activity.recordEvent({
               category: 'schedule', type: 'err', ok: false,
               title: gaveUp ? `Scheduled send to ${label} failed — gave up` : `Scheduled send to ${label} failed`,

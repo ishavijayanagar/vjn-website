@@ -32,6 +32,7 @@ let host = null;
 let range = loadRange();
 let view = { name: 'list' };
 let loadToken = 0;
+let shown = [];
 const thumbCache = new Map();
 
 function loadRange() {
@@ -72,11 +73,6 @@ function timeLabel(ms) {
   return new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 }
 
-function shortDay(isoDay) {
-  const d = new Date(`${isoDay}T12:00:00+05:30`);
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
-}
-
 function ago(ms) {
   const s = Math.round((Date.now() - ms) / 1000);
   if (s < 60) return 'just now';
@@ -111,15 +107,6 @@ function postTitle(p) {
   return p.kind === 'media' ? 'Picture post' : 'Message';
 }
 
-/** "▲ 12% vs previous 30 days", or nothing when there is nothing to compare. */
-function delta(cur, prev) {
-  if (!prev) return '';
-  const change = Math.round(((cur - prev) / prev) * 100);
-  if (change === 0) return `<span class="rc-delta flat">No change</span>`;
-  const up = change > 0;
-  return `<span class="rc-delta ${up ? 'up' : 'down'}"><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${Math.abs(change)}%</span>`;
-}
-
 /* ---------- thumbnails (bearer-protected, so fetched as blobs) ---------- */
 
 async function thumbUrl(name) {
@@ -151,9 +138,7 @@ function hydrateThumbs(root) {
 
 function skeleton() {
   return `<div class="rc" aria-busy="true" aria-label="Loading reach">
-    <div class="rc-tiles">${'<div class="rc-tile sk-tile"><div class="sk"></div><div class="sk lg"></div></div>'.repeat(4)}</div>
-    <div class="rc-card"><div class="sk"></div><div class="sk rc-sk-chart"></div></div>
-    <div class="rc-card"><div class="sk"></div><div class="sk md"></div><div class="sk md"></div></div>
+    ${'<div class="rc-card"><div class="sk md"></div><div class="sk"></div></div>'.repeat(4)}
   </div>`;
 }
 
@@ -184,152 +169,55 @@ function legend() {
   </div>`;
 }
 
-function tiles(s) {
-  const t = s.totals;
-  const p = s.previous;
-  const responses = t.replies + t.reactions;
-  const tile = (label, value, sub, d, extra = '') => `
-    <div class="rc-tile ${extra}">
-      <span class="rc-tile-k">${label}</span>
-      <span class="rc-tile-v">${value}</span>
-      ${sub ? `<span class="rc-tile-sub">${sub}</span>` : ''}
-      ${d || ''}
-    </div>`;
-  return `<div class="rc-tiles">
-    ${tile('Posts sent', num(t.posts), t.sends ? `${num(t.sends)} group sends` : '', delta(t.posts, p.posts))}
-    ${tile('People reached', num(t.delivered), t.audience ? `of ${num(t.audience)} members · ${pctText(t.delivered, t.audience)}` : '', delta(t.delivered, p.delivered))}
-    ${tile('Read by', `${num(t.read)}<small>+</small>`, t.audience ? `${pctText(t.read, t.audience)} of members` : '', delta(t.read, p.read))}
-    ${tile('Responses', num(responses), `${num(t.replies)} replies · ${num(t.reactions)} reactions`, delta(responses, p.replies + p.reactions))}
+function summaryLine(t) {
+  const item = (v, k) => `<div><b>${v}</b><span>${k}</span></div>`;
+  return `<div class="rc-sum">
+    ${item(num(t.posts), t.posts === 1 ? 'message' : 'messages')}
+    ${item(num(t.delivered), 'reached')}
+    ${item(t.audience ? pctText(t.read, t.audience) : num(t.read), 'read')}
   </div>`;
 }
 
-/** Daily bars: reached as the bar, read inside it. Tap or hover a day for numbers. */
-function dailyChart(daily) {
-  const max = Math.max(1, ...daily.map((d) => d.delivered));
-  const hasAny = daily.some((d) => d.posts);
-  if (!hasAny) {
-    return `<div class="rc-card"><h3 class="rc-h">Reach by day</h3><p class="rc-empty-line">No posts in the last ${range} days.</p></div>`;
-  }
-  const every = daily.length <= 7 ? 1 : daily.length <= 30 ? 7 : 21;
-  const bars = daily.map((d, i) => {
-    const h = (d.delivered / max) * 100;
-    const r = d.delivered ? (d.read / d.delivered) * h : 0;
-    const label = `${shortDay(d.day)}: ${d.posts} post${d.posts === 1 ? '' : 's'}, reached ${num(d.delivered)}, read by ${num(d.read)}`;
-    return `<button type="button" class="rc-col" data-i="${i}" aria-label="${escapeHtml(label)}">
-      <span class="rc-col-bar" style="height:${h.toFixed(1)}%">${d.delivered ? `<span class="rc-col-read" style="height:${h ? ((r / h) * 100).toFixed(1) : 0}%"></span>` : ''}</span>
-    </button>`;
-  }).join('');
-  // Label back from today at a steady interval; the first day too if it has room.
-  const last = daily.length - 1;
-  const ticks = daily.map((d, i) => {
-    const show = (last - i) % every === 0 || (i === 0 && last % every >= every * 0.75);
-    return `<span>${show ? shortDay(d.day) : ''}</span>`;
-  }).join('');
-  const rows = daily.filter((d) => d.posts).map((d) =>
-    `<tr><td>${shortDay(d.day)}</td><td>${d.posts}</td><td>${num(d.delivered)}</td><td>${num(d.read)}</td></tr>`).join('');
-  return `<div class="rc-card">
-    <div class="rc-card-head">
-      <h3 class="rc-h">Reach by day</h3>
-      ${legend()}
-    </div>
-    <div class="rc-chart" data-chart>
-      <div class="rc-chart-y" aria-hidden="true"><span>${num(max)}</span><span>0</span></div>
-      <div class="rc-chart-plot">
-        <div class="rc-cols" style="--n:${daily.length}">${bars}</div>
-        <div class="rc-ticks" style="--n:${daily.length}" aria-hidden="true">${ticks}</div>
-      </div>
-      <div class="rc-tip" role="status" hidden></div>
-    </div>
-    <details class="rc-table">
-      <summary>Show as table</summary>
-      <table><thead><tr><th>Day</th><th>Posts</th><th>Reached</th><th>Read</th></tr></thead><tbody>${rows}</tbody></table>
-    </details>
-  </div>`;
+function relativeDay(ms) {
+  const label = dayLabel(ms);
+  if (label === dayLabel(Date.now())) return 'Today';
+  if (label === dayLabel(Date.now() - 86400000)) return 'Yesterday';
+  return label;
 }
 
-function postCard(p) {
-  const via = VIA_LABEL[p.via] || 'Sent';
-  const responses = p.replies + p.reactions;
-  const numbers = p.noInfo
-    ? `<p class="rc-post-nums muted">WhatsApp didn’t share numbers for ${p.groups === 1 ? 'this group' : 'these groups'}.</p>`
-    : `<p class="rc-post-nums"><strong>${num(p.delivered)}</strong> reached${p.audience ? ` of ${num(p.audience)}` : ''} · <strong>${num(p.read)}+</strong> read${p.audience ? ` (${pctText(p.read, p.audience)})` : ''}</p>`;
-  const react = p.reactionTop?.length
-    ? p.reactionTop.map(([e, n]) => `<span>${escapeHtml(e)} ${num(n)}</span>`).join('')
-    : '';
-  return `<button type="button" class="rc-post" data-post="${escapeHtml(p.post)}">
-    <span class="rc-thumb ${p.thumb ? '' : 'no-img'} ${p.kind === 'media' ? 'is-media' : ''}" ${p.thumb ? `data-thumb="${escapeHtml(p.thumb)}"` : ''} aria-hidden="true"></span>
-    <span class="rc-post-body">
-      <span class="rc-post-title">${escapeHtml(postTitle(p))}</span>
-      <span class="rc-post-meta">${dayLabel(p.sentAt)}, ${timeLabel(p.sentAt)} · ${p.groups} ${p.groups === 1 ? 'chat' : 'chats'} · ${via}${p.status === 'measuring' ? ' · <span class="rc-live">Still counting</span>' : ''}</span>
-      ${p.noInfo ? '' : reachBar(p.audience, p.delivered, p.read)}
-      ${numbers}
-      ${responses ? `<span class="rc-post-resp">${p.replies ? `<span>💬 ${num(p.replies)}</span>` : ''}${react}</span>` : ''}
+function postRow(p) {
+  const share = p.noInfo ? null : pct(p.read, p.audience);
+  return `<button type="button" class="rc-row" data-post="${escapeHtml(p.post)}">
+    <span class="rc-row-text">
+      <span class="rc-row-title">${escapeHtml(postTitle(p))}</span>
+      <span class="rc-row-meta">${timeLabel(p.sentAt)} · ${p.groups} ${p.groups === 1 ? 'chat' : 'chats'}${p.status === 'measuring' ? ' · <span class="rc-live">Counting</span>' : ''}</span>
     </span>
+    <span class="rc-row-num">${share == null ? '<b>—</b>' : `<b>${share}%</b><span>read</span>`}</span>
+    <svg class="rc-row-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
   </button>`;
 }
 
-function groupsCard(groups) {
-  if (!groups.length) return '';
-  const all = groups.filter((g) => g.audience > 0);
-  if (!all.length) return '';
-  const row = (g) => `<li>
-        <div class="rc-g-row">
-          <span class="rc-g-name">${escapeHtml(g.name)}</span>
-          <span class="rc-g-pct">${pctText(g.read, g.audience) || '—'}</span>
-        </div>
-        ${reachBar(g.audience, g.delivered, g.read)}
-        <span class="rc-g-sub">${g.posts} post${g.posts === 1 ? '' : 's'} · ${num(g.read)} reads in total${g.replies ? ` · 💬 ${num(g.replies)}` : ''}</span>
-      </li>`;
-  const top = all.slice(0, 8);
-  const rest = all.slice(8);
-  return `<div class="rc-card">
-    <div class="rc-card-head">
-      <h3 class="rc-h">Groups that read the most</h3>
-    </div>
-    <ol class="rc-groups">${top.map(row).join('')}</ol>
-    ${rest.length ? `<details class="rc-table"><summary>Show all ${all.length} groups</summary><ol class="rc-groups">${rest.map(row).join('')}</ol></details>` : ''}
-  </div>`;
-}
-
-/** When posts get read: read rate by time of day and by weekday. Ranked only where there is enough to go on. */
-function bestTimeCard(b) {
-  if (!b) return '';
-  const rowsHtml = (rows, best) => rows.map((r) => `<li class="${r.label === best ? 'rc-best' : ''}">
-      <div class="rc-g-row">
-        <span class="rc-g-name">${escapeHtml(r.label)}${r.label === best ? ' · best' : ''}</span>
-        <span class="rc-g-pct">${r.enough ? pctText(r.read, r.audience) || '0%' : '—'}</span>
-      </div>
-      ${r.enough ? reachBar(r.audience, r.audience, r.read) : '<div class="rc-bar" aria-hidden="true"></div>'}
-      <span class="rc-g-sub">${r.sends} send${r.sends === 1 ? '' : 's'}${r.enough ? '' : ` · needs ${b.minSends}`}</span>
-    </li>`).join('');
-  const anyRanked = b.bestTime || b.bestDay;
-  const headline = anyRanked
-    ? `Your posts are read most ${b.bestTime ? `between <strong>${escapeHtml(b.bestTime)}</strong>` : ''}${b.bestTime && b.bestDay ? ', ' : ''}${b.bestDay ? `on <strong>${escapeHtml(b.bestDay)}s</strong>` : ''}.`
-    : `Not enough yet. Each time slot or day needs ${b.minSends} group posts that are a day old; ${b.sends} so far.`;
-  return `<div class="rc-card">
-    <div class="rc-card-head"><h3 class="rc-h">Best time to post</h3></div>
-    <p class="rc-empty-line">${headline}</p>
-    <details class="rc-table" ${anyRanked ? 'open' : ''}>
-      <summary>Read rate by time of day</summary>
-      <ol class="rc-groups">${rowsHtml(b.times, b.bestTime)}</ol>
-    </details>
-    <details class="rc-table">
-      <summary>Read rate by weekday</summary>
-      <ol class="rc-groups">${rowsHtml(b.days, b.bestDay)}</ol>
-    </details>
-    <p class="rc-g-sub">Based on ${b.sends} group posts at least a day old, in Indian time. Counts are a lower bound: people with read receipts off only show as reached.</p>
-  </div>`;
-}
-
-function note() {
-  return '';
+function postsByDay(posts) {
+  let html = '';
+  let day = '';
+  for (const p of posts) {
+    const label = relativeDay(p.sentAt);
+    if (label !== day) {
+      if (day) html += '</div>';
+      day = label;
+      html += `<h3 class="rc-day">${label}</h3><div class="rc-list">`;
+    }
+    html += postRow(p);
+  }
+  return day ? `${html}</div>` : '';
 }
 
 /* ---------- views ---------- */
 
 async function renderList() {
   const my = ++loadToken;
-  host.innerHTML = skeleton();
+  // A background refresh keeps the list on screen instead of flashing.
+  if (!host.querySelector('.rc-sum')) host.innerHTML = skeleton();
   let s;
   let list;
   try {
@@ -344,62 +232,33 @@ async function renderList() {
     return;
   }
   if (my !== loadToken) return;
-
-  const header = `<div class="rc-top">${rangeControl()}</div>`;
-
-  if (!s.totals.posts && !list.posts.length) {
-    host.innerHTML = `<div class="rc">${header}
-      <div class="rc-empty">
-        <div class="rc-empty-ic" aria-hidden="true">📈</div>
-        <h3>No posts measured yet</h3>
-      </div>
-      ${note(s)}
-    </div>`;
-    bindTop();
-    return;
-  }
-
-  host.innerHTML = `<div class="rc">
-    ${header}
-    ${tiles(s)}
-    ${dailyChart(s.daily)}
-    <div class="rc-card rc-card-flush">
-      <div class="rc-card-head pad">
-        <h3 class="rc-h">Posts</h3>
-      </div>
-      <div class="rc-posts">${list.posts.map(postCard).join('')}</div>
-      ${list.more ? `<button type="button" class="rc-more" data-more="${list.posts[list.posts.length - 1].sentAt}">Show older posts</button>` : ''}
-    </div>
-    ${groupsCard(s.groups)}
-    ${bestTimeCard(s.bestTimes)}
-    ${note(s)}
-  </div>`;
-  bindTop();
-  bindChart(s.daily);
-  bindPosts(host);
-  hydrateThumbs(host);
-  host.querySelector('[data-more]')?.addEventListener('click', loadMore);
+  shown = list.posts;
+  paintList(s.totals, list.more);
 }
 
-async function loadMore(ev) {
-  const btn = ev.currentTarget;
+function paintList(totals, more) {
+  host.innerHTML = `<div class="rc">
+    ${rangeControl()}
+    ${shown.length
+      ? `${summaryLine(totals)}
+         ${postsByDay(shown)}
+         ${more ? '<button type="button" class="rc-more" data-more>Show older messages</button>' : ''}`
+      : `<div class="rc-empty"><h3>No messages in the last ${range} days</h3></div>`}
+  </div>`;
+  bindTop();
+  bindPosts(host);
+  host.querySelector('[data-more]')?.addEventListener('click', (ev) => loadMore(ev.currentTarget, totals));
+}
+
+async function loadMore(btn, totals) {
   btn.disabled = true;
   btn.textContent = 'Loading…';
   try {
-    const list = await api(`/reach/posts?range=${range}&limit=30&before=${btn.dataset.more}`);
-    const wrap = host.querySelector('.rc-posts');
-    const frag = document.createElement('div');
-    frag.innerHTML = list.posts.map(postCard).join('');
-    bindPosts(frag);
-    hydrateThumbs(frag);
-    wrap.append(...frag.children);
-    if (list.more && list.posts.length) {
-      btn.dataset.more = list.posts[list.posts.length - 1].sentAt;
-      btn.disabled = false;
-      btn.textContent = 'Show older posts';
-    } else {
-      btn.remove();
-    }
+    const list = await api(`/reach/posts?range=${range}&limit=30&before=${shown[shown.length - 1].sentAt}`);
+    shown = shown.concat(list.posts);
+    const top = host.scrollTop;
+    paintList(totals, list.more && list.posts.length > 0);
+    host.scrollTop = top;
   } catch {
     btn.disabled = false;
     btn.textContent = 'Couldn’t load — try again';
@@ -424,47 +283,15 @@ function bindPosts(root) {
   });
 }
 
-function bindChart(daily) {
-  const chart = host.querySelector('[data-chart]');
-  if (!chart) return;
-  const tip = chart.querySelector('.rc-tip');
-  let active = null;
-  const show = (col) => {
-    const d = daily[Number(col.dataset.i)];
-    if (!d) return;
-    active?.classList.remove('is-on');
-    active = col;
-    col.classList.add('is-on');
-    tip.innerHTML = d.posts
-      ? `<strong>${shortDay(d.day)}</strong><span>${d.posts} post${d.posts === 1 ? '' : 's'}</span><span><i class="sw sw-reach"></i>Reached ${num(d.delivered)}</span><span><i class="sw sw-read"></i>Read ${num(d.read)}${d.delivered ? ` (${pctText(d.read, d.delivered)})` : ''}</span>`
-      : `<strong>${shortDay(d.day)}</strong><span>No posts</span>`;
-    tip.hidden = false;
-    const plot = chart.getBoundingClientRect();
-    const c = col.getBoundingClientRect();
-    const x = c.left + c.width / 2 - plot.left;
-    const w = tip.offsetWidth;
-    tip.style.left = `${Math.max(0, Math.min(plot.width - w, x - w / 2))}px`;
-  };
-  const hide = () => {
-    active?.classList.remove('is-on');
-    active = null;
-    tip.hidden = true;
-  };
-  chart.querySelectorAll('.rc-col').forEach((col) => {
-    col.addEventListener('pointerenter', () => show(col));
-    col.addEventListener('focus', () => show(col));
-    col.addEventListener('click', () => show(col));
-  });
-  chart.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
-  chart.addEventListener('focusout', (e) => { if (!chart.contains(e.relatedTarget)) hide(); });
-}
-
 async function openPost(key) {
+  const refresh = view.key === key && !!host.querySelector('.rc-hero');
   view = { name: 'post', key };
   const my = ++loadToken;
-  host.innerHTML = `<div class="rc">${backBar()}<div class="rc-card"><div class="sk"></div><div class="sk lg"></div><div class="sk md"></div></div></div>`;
-  host.scrollTop = 0;
-  bindBack();
+  if (!refresh) {
+    host.innerHTML = `<div class="rc">${backBar()}<div class="rc-card"><div class="sk"></div><div class="sk lg"></div><div class="sk md"></div></div></div>`;
+    host.scrollTop = 0;
+    bindBack();
+  }
   let p;
   try {
     p = await api(`/reach/post?key=${encodeURIComponent(key)}`);
@@ -483,7 +310,7 @@ async function openPost(key) {
 function backBar() {
   return `<button type="button" class="rc-back" data-back>
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-    All posts
+    All messages
   </button>`;
 }
 
@@ -501,7 +328,6 @@ function postDetail(p) {
     ? `Still counting${p.nextCheckAt ? ` · next update ${untilText(p.nextCheckAt)}` : ''}`
     : 'Final numbers';
 
-  const stat = (k, v, sub) => `<div class="rc-stat"><span class="rc-tile-k">${k}</span><span class="rc-stat-v">${v}</span>${sub ? `<span class="rc-tile-sub">${sub}</span>` : ''}</div>`;
 
   const totalReaders = p.curve?.[p.curve.length - 1] || 0;
   const elapsedH = (Date.now() - p.sentAt) / 3600000;
@@ -556,11 +382,14 @@ function postDetail(p) {
       ${text ? `<p class="rc-hero-text">${waFormat(escapeHtml(text))}</p>` : `<p class="rc-hero-text muted">${p.kind === 'media' ? 'Picture with no caption' : 'Message'}</p>`}
       <p class="rc-status ${p.status === 'measuring' ? 'is-live' : ''}">${statusLine}${p.lastCheckedAt ? ` · checked ${ago(p.lastCheckedAt)}` : ''}</p>
     </div>
-    <div class="rc-stats">
-      ${stat('Sent to', num(p.groups), `${p.groups === 1 ? 'chat' : 'chats'} · ${num(p.audience)} members`)}
-      ${stat('Reached', num(p.delivered), p.audience ? `${pctText(p.delivered, p.audience)} of members` : '')}
-      ${stat('Read by', `${num(p.read)}+`, p.audience ? `${pctText(p.read, p.audience)}, at least` : 'at least')}
-      ${stat('Responses', num(p.replies + p.reactions), `${num(p.replies)} replies · ${num(p.reactions)} reactions`)}
+    <div class="rc-card">
+      <div class="rc-sum flat">
+        <div><b>${num(p.delivered)}</b><span>reached</span></div>
+        <div><b>${num(p.read)}</b><span>read</span></div>
+        <div><b>${num(p.replies + p.reactions)}</b><span>responses</span></div>
+      </div>
+      ${reachBar(p.audience, p.delivered, p.read)}
+      <p class="rc-card-foot">${p.audience ? `${pctText(p.read, p.audience)} of ${num(p.audience)} members read it, in ${num(p.groups)} ${p.groups === 1 ? 'chat' : 'chats'}. ` : ''}People with read receipts off are not counted.</p>
     </div>
     ${reactions}
     ${speed}

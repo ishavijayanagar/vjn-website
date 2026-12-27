@@ -177,6 +177,55 @@ test('handleIngress @sandesha cancel with no session replies', async () => {
   assert.ok(replies.some((r) => r.includes('No send wizard')));
 });
 
+function aiRig(chatId, interpret) {
+  const replies = [];
+  const saved = [];
+  const wizard = createPlanningSendWizard({
+    loadSets: () => ({ seva: ['1@g.us'] }),
+    botReply: async (_m, t) => { replies.push(t); },
+    log: () => {},
+    normalizePhoneDigits: norm,
+    getQuotedMessageSafe: async (m) => m.quoted || null,
+    resolveQuotedTextBundle: async () => ({ text: 'Hello draft' }),
+    sendQuotedToSet: async () => {},
+    parseScheduleTime: () => null,
+    validateScheduleTarget: async () => {},
+    loadSchedules: () => saved,
+    saveSchedules: () => {},
+    nextLocalScheduleId: () => 1,
+    formatTimeUntil: () => 'soon',
+    MEDIA_DIR: '/tmp',
+    getMyNumber: () => '919876543210@c.us',
+    configuredOperator: '919876543210',
+    mentionAliases: ['sandesha'],
+    interpret,
+  });
+  const say = (body, quoted) => wizard.handleIngress(
+    { from: chatId, fromMe: true, body, author: '919876543210@c.us', quoted }, { id: { _serialized: chatId } },
+  );
+  return { say, replies, saved };
+}
+
+test('free wording is read by AI and confirmed before scheduling', async () => {
+  const rig = aiRig('ai-1@g.us', async () => ({ intent: 'send', set: 'seva', when: 'schedule', time: '2099-01-01 18:00' }));
+  await rig.say('@sandesha can this go to seva on new year evening?', { body: 'Hello draft' });
+  assert.ok(rig.replies[0].includes('*seva*') && rig.replies[0].includes('*1* — yes'), rig.replies[0]);
+  assert.strictEqual(rig.saved.length, 0);
+  await rig.say('1');
+  assert.strictEqual(rig.saved.length, 1);
+  assert.strictEqual(rig.saved[0].runAt, '2099-01-01T12:30:00.000Z');
+  const done = rig.replies[rig.replies.length - 1];
+  assert.ok(done.startsWith('Scheduled! ✅') && done.split('\n\n').length === 2, done);
+});
+
+test('when AI fails, commands still work and any other tag gets a question', async () => {
+  const rig = aiRig('ai-2@g.us', async () => { throw new Error('offline'); });
+  assert.strictEqual(await rig.say('@sandesha hello can you help'), true);
+  assert.ok(rig.replies[0].includes('What would you like'));
+  await rig.say('@sandesha send', { body: 'Hello draft' });
+  assert.ok(rig.replies[1].includes('Pick a set'));
+});
+
 test('parsePlanningQueueCommand queue and cancel N', () => {
   assert.deepStrictEqual(parsePlanningQueueCommand('@sandesha queue'), { action: 'list' });
   assert.deepStrictEqual(parsePlanningQueueCommand('@sv schedules'), { action: 'list' });
