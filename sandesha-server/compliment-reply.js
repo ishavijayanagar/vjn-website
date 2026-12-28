@@ -14,7 +14,7 @@ const REPLIES = [
 function isComplimentMessage(body, { mentionAliases, getMyNumber, normalizePhoneDigits, msg } = {}) {
   const raw = String(body || '').trim();
   if (!raw || raw.length > 160) return false;
-  if (raw.startsWith('> Namaskaram')) return false;
+  if (raw.startsWith('> Namaskaram') || raw.startsWith('🪷 *Sandesha*')) return false;
 
   const mentioned = msg && isSandeshaMentioned(msg, getMyNumber?.(), mentionAliases, normalizePhoneDigits);
   if (!mentioned) return false;
@@ -54,7 +54,7 @@ const PLAIN_GREETING =
 function greetingKind(body, { mentionAliases, getMyNumber, normalizePhoneDigits, msg } = {}) {
   const raw = String(body || '').trim();
   if (!raw || raw.length > 60) return null;
-  if (raw.startsWith('> Namaskaram')) return null;
+  if (raw.startsWith('> Namaskaram') || raw.startsWith('🪷 *Sandesha*')) return null;
 
   const mentioned = msg && isSandeshaMentioned(msg, getMyNumber?.(), mentionAliases, normalizePhoneDigits);
   if (!mentioned) return null;

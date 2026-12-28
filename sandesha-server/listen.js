@@ -219,7 +219,9 @@ function getWhatsAppHealth(authed) {
   };
 }
 
-const BOT_GREETING = '> Namaskaram 🙏,';
+const BOT_GREETING = '🪷 *Sandesha*';
+// Replies sent before the header changed still count as the bot's own.
+const OLD_GREETING = '> Namaskaram 🙏,';
 
 const BOT_REPLY_PREFIXES = [
   'Group Sets:',
@@ -247,7 +249,7 @@ const BOT_REPLY_PREFIXES = [
 function formatBotReply(text) {
   const body = (text || '').trim();
   if (body.startsWith(BOT_GREETING)) return body;
-  return body ? `${BOT_GREETING}\n${body}` : BOT_GREETING;
+  return body ? `${BOT_GREETING}\n\n${body}` : BOT_GREETING;
 }
 
 function isBotReplyText(body) {
@@ -257,9 +259,8 @@ function isBotReplyText(body) {
   for (const reply of recentReplies) {
     if (text.startsWith(reply) || reply.startsWith(text)) return true;
   }
-  if (text.startsWith(BOT_GREETING)) return true;
-  const inner = text.replace(new RegExp(`^${BOT_GREETING}\\n?`), '').trim();
-  return BOT_REPLY_PREFIXES.some(prefix => inner.startsWith(prefix) || text.startsWith(prefix));
+  if (text.startsWith(BOT_GREETING) || text.startsWith(OLD_GREETING)) return true;
+  return BOT_REPLY_PREFIXES.some(prefix => text.startsWith(prefix));
 }
 
 function trackReply(text) {
