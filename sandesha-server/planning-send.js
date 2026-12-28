@@ -111,7 +111,10 @@ function parsePlanningCommand(body) {
   const mayIncludeSet = new RegExp(`\\bsend${THIS}\\s+(?:now|at\\b)`, 'i').test(remainder)
     || new RegExp(`^send(?:\\s+(?:this|it|that)(?:\\s+one)?(?:\\s+out)?)\\s+to\\s+`, 'i').test(remainder);
   if (mayIncludeSet) {
-    const toMatch = remainder.match(/\bto\s+([a-z0-9_-]+)\b/i);
+    const toMatch = remainder.match(
+      // Set names may be typed with spaces: "to hatha yoga vols now".
+      /\bto\s+([a-z0-9_-]+(?:\s+(?!(?:now|at|today|tomorrow)\b)[a-z0-9_-]+)*)/i,
+    );
     if (toMatch) {
       setHint = toMatch[1];
       remainder = remainder.replace(toMatch[0], ' ').replace(/\s+/g, ' ').trim();
@@ -350,7 +353,7 @@ function wrongReplyGuide(session) {
 function createPlanningSendWizard(deps) {
   const {
     loadSets,
-    botReply,
+    botReply: sendReply,
     log,
     normalizePhoneDigits,
     getQuotedMessageSafe,
@@ -385,6 +388,8 @@ function createPlanningSendWizard(deps) {
 
   const configuredOperators = normalizeOperatorAllowlist(configuredOperator, normalizePhoneDigits);
   const { interpret } = deps;
+  // Replies to a message the AI read say so.
+  const botReply = (msg, text) => sendReply(msg, msg.readByAi ? `${text}\n\n_🤖 Read by AI_` : text);
 
   function parseWhen(timeStr) {
     const m = String(timeStr || '').match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/);
@@ -646,9 +651,9 @@ function createPlanningSendWizard(deps) {
     const lower = String(hint).toLowerCase();
     const exact = setKeys.find((k) => k.toLowerCase() === lower);
     if (exact) return exact;
-    // "to testing_sandesha" vs set key "testing-sandesha"
-    const norm = lower.replace(/_/g, '-');
-    return setKeys.find((k) => k.toLowerCase().replace(/_/g, '-') === norm) || null;
+    // "to hatha yoga vols" / "testing_sandesha" vs "hatha_yoga_vols" / "testing-sandesha"
+    const loose = (v) => v.toLowerCase().replace(/[\s_-]+/g, '');
+    return setKeys.find((k) => loose(k) === loose(lower)) || null;
   }
 
   async function proceedAfterSetKey(msg, operatorId, chat, session, setKey) {
@@ -788,6 +793,8 @@ function createPlanningSendWizard(deps) {
       log(`[PLANNING] AI unavailable, using commands: ${err.message}`);
       return false;
     }
+    msg.readByAi = true;
+    log(`[PLANNING] AI read the message: intent=${ai.intent} set=${ai.set || '-'} when=${ai.when || '-'}`);
 
     if (ai.intent === 'queue') {
       await botReply(msg, formatQueueMenu(listUpcomingSchedules(loadSchedules)));
@@ -837,7 +844,9 @@ function createPlanningSendWizard(deps) {
       timeStr: ai.time || (ai.when === 'now' ? null : current.timeStr || null),
       viaAi: true,
     });
-    const setKey = ai.set || next.setKey;
+    // A set named in the message still counts if the AI did not pick it up.
+    const named = resolveSetHint(parsePlanningCommand(msg.body).setHint, Object.keys(sets || {}));
+    const setKey = ai.set || named || next.setKey;
     if (setKey) return proceedAfterSetKey(msg, operatorId, chat, next, setKey);
     touchSession(chatId, operatorId, { step: 'await_set' });
     await botReply(msg, formatSetsMenu(sets, getPlanningGroupJid?.()).text);
