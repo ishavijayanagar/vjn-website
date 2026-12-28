@@ -317,6 +317,14 @@ function isExactCommand(body) {
 }
 
 /** What to type next, for a reply that did not fit the step the wizard is waiting on. */
+/** The set named in a send that states set and time with no other words, else null. */
+function clearSendSetHint(body) {
+  const { ok, when, setHint } = parsePlanningCommand(body);
+  if (!ok || !when || !setHint) return null;
+  const rest = stripMentionTokens(body).replace(`to ${setHint}`, ' ').replace(/\s+/g, ' ');
+  return isExactCommand(rest) ? setHint : null;
+}
+
 function wrongReplyGuide(session) {
   const stop = 'To stop: *cancel*';
   if (session.step === 'await_set') {
@@ -1012,7 +1020,9 @@ function createPlanningSendWizard(deps) {
     const chatId = chatIdFor(msg, chat);
     const mentioned = isSandeshaMentioned(msg, getMyNumber?.(), mentionAliases, normalizePhoneDigits);
 
-    if (mentioned && interpret && stripMentionTokens(msg.body) && !isExactCommand(msg.body)) {
+    if (mentioned && interpret && stripMentionTokens(msg.body) && !isExactCommand(msg.body)
+      // Set and time both plain to the rules: no AI wait, no confirmation.
+      && !resolveSetHint(clearSendSetHint(msg.body), Object.keys(loadSets() || {}))) {
       // An exact set name or a readable time, typed as an answer, needs no AI.
       const session = getSession(chatId, operatorId);
       const text = stripMentionTokens(msg.body);
@@ -1066,6 +1076,7 @@ module.exports = {
   createPlanningSendWizard,
   cheer,
   reasonOf,
+  clearSendSetHint,
   parsePlanningCommand,
   parsePlanningQueueCommand,
   listUpcomingSchedules,
