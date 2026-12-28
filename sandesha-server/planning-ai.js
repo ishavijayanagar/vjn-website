@@ -2,9 +2,10 @@
 
 /**
  * Reads a free-worded "@sandesha ..." message from a Msg admin with a text model on OpenRouter
- * (same key and models as the volunteer photo reader). Only the message, the set names and the
- * current time are sent, never the flyer or caption, and only to providers that do not store or
- * train on prompts. It only says what was asked: the wizard confirms before anything goes out.
+ * (same key as the volunteer photo reader). Only the message, the set names and the current time
+ * are sent, never the flyer or caption, and only to providers that do not store or train on
+ * prompts, unless allowTraining is set for a free model (OPENROUTER_PLANNING_MODEL).
+ * It only says what was asked: the wizard confirms before anything goes out.
  * Throws when not answered in time, so the caller falls back to the built-in commands.
  */
 
@@ -47,13 +48,15 @@ function parseIntent(content, setKeys) {
   };
 }
 
-function createPlanningAi({ apiKey, models, zdr = false, fetchImpl = globalThis.fetch, timeoutMs = 12000, log = () => {} }) {
+function createPlanningAi({ apiKey, models, zdr = false, allowTraining = false, fetchImpl = globalThis.fetch, timeoutMs = 12000, log = () => {} }) {
   const list = String(models || '').split(',').map((m) => m.trim()).filter(Boolean).slice(0, 2);
   if (!apiKey || !list.length) return null; // not configured: built-in commands only
 
   return async function interpret({ text, setKeys, now, hasDraft, step }) {
     let lastErr = 'No model answered.';
     for (const model of list) {
+      // Free models need their provider to be allowed to keep and train on the message.
+      const open = allowTraining && model.endsWith(':free');
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), timeoutMs);
       try {
@@ -64,7 +67,7 @@ function createPlanningAi({ apiKey, models, zdr = false, fetchImpl = globalThis.
           body: JSON.stringify({
             model,
             temperature: 0,
-            provider: { data_collection: 'deny', ...(zdr ? { zdr: true } : {}) },
+            provider: open ? { data_collection: 'allow' } : { data_collection: 'deny', ...(zdr ? { zdr: true } : {}) },
             messages: [
               { role: 'system', content: systemPrompt({ setKeys, now, hasDraft, step }) },
               { role: 'user', content: String(text).slice(0, 500) },

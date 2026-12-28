@@ -364,7 +364,15 @@ function mountPlanningSendWizard(c) {
     findCachedMediaByStanza: (stanza) => planningMedia.findCachedPathForStanza(stanza),
     stanzaIdFromMsg: (msg) => planningMedia.stanzaId(msg),
     cancelScheduleById: cancelPlanningScheduleById,
-    interpret: createPlanningAi({ apiKey: process.env.OPENROUTER_API_KEY, models: process.env.OPENROUTER_MODEL, zdr: process.env.OPENROUTER_ZDR === '1', log }),
+    interpret: createPlanningAi({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      models: process.env.OPENROUTER_PLANNING_MODEL || process.env.OPENROUTER_MODEL,
+      zdr: process.env.OPENROUTER_ZDR === '1',
+      allowTraining: !!process.env.OPENROUTER_PLANNING_MODEL,
+      // Free models are often slower than the 12s default.
+      timeoutMs: process.env.OPENROUTER_PLANNING_MODEL ? 30000 : undefined,
+      log,
+    }),
   });
   if (settings.operators.length && planningGroupJid) {
     log(`Planning-group @sandesha send wizard enabled (${settings.groupName || planningGroupJid})`);
