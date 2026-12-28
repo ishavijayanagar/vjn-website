@@ -2,6 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { matchSetNames, findSet } = require('./set-names');
 
 const SESSION_TTL_MS = 15 * 60 * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -108,12 +109,14 @@ function parsePlanningCommand(body) {
   const THIS = '(?:\\s+(?:this|it|that)(?:\\s+one)?(?:\\s+out)?)?';
 
   let setHint = null;
+  // "@sv send to bc grps" needs no "this"; untagged "send to family" is another command.
+  const tagged = remainder !== String(body || '').trim().replace(/[!.]+$/, '').trim();
   const mayIncludeSet = new RegExp(`\\bsend${THIS}\\s+(?:now|at\\b)`, 'i').test(remainder)
-    || new RegExp(`^send(?:\\s+(?:this|it|that)(?:\\s+one)?(?:\\s+out)?)\\s+to\\s+`, 'i').test(remainder);
+    || new RegExp(`^send(?:\\s+(?:this|it|that)(?:\\s+one)?(?:\\s+out)?)${tagged ? '?' : ''}\\s+to\\s+`, 'i').test(remainder);
   if (mayIncludeSet) {
     const toMatch = remainder.match(
       // Set names may be typed with spaces: "to hatha yoga vols now".
-      /\bto\s+([a-z0-9_-]+(?:\s+(?!(?:now|at|today|tomorrow)\b)[a-z0-9_-]+)*)/i,
+      /\bto\s+([a-z0-9_-]+(?:(?:\s*[+&,]\s*|\s+)(?!(?:now|at|today|tomorrow)\b)[a-z0-9_-]+)*)/i,
     );
     if (toMatch) {
       setHint = toMatch[1];
@@ -317,10 +320,10 @@ function isExactCommand(body) {
 }
 
 /** What to type next, for a reply that did not fit the step the wizard is waiting on. */
-/** The set named in a send that states set and time with no other words, else null. */
+/** The set named in a send the rules understand completely, else null. */
 function clearSendSetHint(body) {
-  const { ok, when, setHint } = parsePlanningCommand(body);
-  if (!ok || !when || !setHint) return null;
+  const { ok, setHint } = parsePlanningCommand(body);
+  if (!ok || !setHint) return null;
   const rest = stripMentionTokens(body).replace(`to ${setHint}`, ' ').replace(/\s+/g, ' ');
   return isExactCommand(rest) ? setHint : null;
 }
@@ -652,22 +655,10 @@ function createPlanningSendWizard(deps) {
     );
   }
 
-  function resolveSetHint(hint, setKeys) {
-    if (!hint || !setKeys?.length) return null;
-    const fromNum = parseSetChoice(hint, setKeys);
-    if (fromNum) return fromNum;
-    const lower = String(hint).toLowerCase();
-    const exact = setKeys.find((k) => k.toLowerCase() === lower);
-    if (exact) return exact;
-    // "to hatha yoga vols" / "testing_sandesha" vs "hatha_yoga_vols" / "testing-sandesha"
-    const loose = (v) => v.toLowerCase().replace(/[\s_-]+/g, '');
-    return setKeys.find((k) => loose(k) === loose(lower)) || null;
-  }
-
   async function proceedAfterSetKey(msg, operatorId, chat, session, setKey) {
     const chatId = chatIdFor(msg, chat);
     const sets = loadSets();
-    const members = sets[setKey] || sets[setKey.toLowerCase()];
+    const members = findSet(sets, setKey);
     const outward = broadcastCount(members, getPlanningGroupJid?.());
     if (!members || members.length === 0) {
       await botReply(msg, `Set "${setKey}" has no groups. Pick another set or *cancel*.`);
@@ -683,8 +674,8 @@ function createPlanningSendWizard(deps) {
 
     const runSession = { ...session, setKey };
 
-    // Anything the AI read is repeated back before it goes out.
-    if (session.viaAi && (session.when === 'now' || (session.when === 'schedule' && parseWhen(session.timeStr)))) {
+    // Anything the AI read, or a send to several sets, is repeated back before it goes out.
+    if ((session.viaAi || setKey.includes('+')) && (session.when === 'now' || (session.when === 'schedule' && parseWhen(session.timeStr)))) {
       const at = session.when === 'now' ? null : parseWhen(session.timeStr).toLocaleString('en-IN', {
         timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
       });
@@ -853,8 +844,9 @@ function createPlanningSendWizard(deps) {
       viaAi: true,
     });
     // A set named in the message still counts if the AI did not pick it up.
-    const named = resolveSetHint(parsePlanningCommand(msg.body).setHint, Object.keys(sets || {}));
-    const setKey = ai.set || named || next.setKey;
+    const named = matchSetNames(parsePlanningCommand(msg.body).setHint, Object.keys(sets || {}));
+    // The AI names one set only, so several named in the message win.
+    const setKey = (named?.includes('+') ? named : ai.set) || named || next.setKey;
     if (setKey) return proceedAfterSetKey(msg, operatorId, chat, next, setKey);
     touchSession(chatId, operatorId, { step: 'await_set' });
     await botReply(msg, formatSetsMenu(sets, getPlanningGroupJid?.()).text);
@@ -884,7 +876,7 @@ function createPlanningSendWizard(deps) {
     const { text, setKeys } = draft.menu;
     const sessionPatch = { ...draft.patch, when: parsed.when ?? null, timeStr: parsed.timeStr || null, viaAi: false };
 
-    const hintedSet = resolveSetHint(parsed.setHint, setKeys);
+    const hintedSet = matchSetNames(parsed.setHint, setKeys);
     if (hintedSet) {
       touchSession(chatId, operatorId, sessionPatch);
       return proceedAfterSetKey(msg, operatorId, chat, getSession(chatId, operatorId), hintedSet);
@@ -955,7 +947,7 @@ function createPlanningSendWizard(deps) {
       }
 
       if (session.step === 'await_set') {
-        const setKey = parseSetChoice(text, session.setKeys);
+        const setKey = matchSetNames(text, session.setKeys);
         if (!setKey) return guide();
         return proceedAfterSetKey(msg, operatorId, chat, session, setKey);
       }
@@ -1021,12 +1013,12 @@ function createPlanningSendWizard(deps) {
     const mentioned = isSandeshaMentioned(msg, getMyNumber?.(), mentionAliases, normalizePhoneDigits);
 
     if (mentioned && interpret && stripMentionTokens(msg.body) && !isExactCommand(msg.body)
-      // Set and time both plain to the rules: no AI wait, no confirmation.
-      && !resolveSetHint(clearSendSetHint(msg.body), Object.keys(loadSets() || {}))) {
+      // A known set and nothing unread: the rules take it, without the AI.
+      && !matchSetNames(clearSendSetHint(msg.body), Object.keys(loadSets() || {}))) {
       // An exact set name or a readable time, typed as an answer, needs no AI.
       const session = getSession(chatId, operatorId);
       const text = stripMentionTokens(msg.body);
-      const isAnswer = (session?.step === 'await_set' && parseSetChoice(text, session.setKeys))
+      const isAnswer = (session?.step === 'await_set' && matchSetNames(text, session.setKeys))
         || (session?.step === 'await_time' && parseScheduleTime?.(text));
       if (!isAnswer && await handleWithAi(msg, operatorId, chat)) return true;
     }

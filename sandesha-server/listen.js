@@ -1,4 +1,5 @@
 const { Client, LocalAuth, MessageMedia, Message } = require('whatsapp-web.js');
+const { findSet } = require('./set-names');
 const auth = require('./auth');
 const { openDb, shared } = require('./db');
 const { createVjnUsers } = require('./vjn-users');
@@ -2911,7 +2912,7 @@ async function handleQuotedSend(msg, instructionBody) {
 function broadcastTargetsForSet(setKey) {
   const sets = loadSets();
   const setKeyNorm = String(setKey).toLowerCase();
-  const setGroups = sets[setKey] || sets[setKeyNorm];
+  const setGroups = findSet(sets, setKey);
   if (!setGroups?.length) return [];
   const planning = String(planningGroupJid || '').trim();
   return setGroups.filter((j) => {
@@ -3785,7 +3786,7 @@ async function resolveParticipantWids(numbers) {
 async function validateScheduleTarget(target) {
   const lower = target.toLowerCase();
   const sets = loadSets();
-  if (sets[lower]) return;
+  if (findSet(sets, lower)) return;
   if (resolveContact(target)) return;
   await resolveTargetJid(target);
 }
@@ -4644,7 +4645,7 @@ Will send: ${runAt.toLocaleString()}`);
   }
 
   const sets = loadSets();
-  const isSet = !!sets[targetNorm];
+  const isSet = !!findSet(sets, targetNorm);
   const schedule = {
     id: nextLocalScheduleId(schedules),
     message: msgNorm,
@@ -4731,7 +4732,7 @@ Will send: ${runAt.toLocaleString()}`);
   }
 
   const sets = loadSets();
-  const isSet = !!sets[targetNorm];
+  const isSet = !!findSet(sets, targetNorm);
   const schedule = {
     id: nextLocalScheduleId(schedules),
     message: msgNorm,
@@ -4950,7 +4951,7 @@ function fanOutSchedule(schedule) {
 async function fanOutScheduleInner(schedule) {
   const sets = loadSets();
   const targetKey = String(schedule.target || '').toLowerCase();
-  const setGroups = sets[targetKey];
+  const setGroups = findSet(sets, targetKey);
   // Expand sets only when marked isSet (or legacy: target is a set name, not a JID)
   const shouldExpandSet = schedule.isSet === true ||
     (schedule.isSet !== false && Array.isArray(setGroups) && !String(schedule.target).includes('@'));
@@ -4984,7 +4985,7 @@ async function fanOutScheduleInner(schedule) {
  * with the caption varied per chat, exactly like the interactive /send path.
  */
 async function deliverNowToTarget(target, { message, filePath }, actor) {
-  const members = loadSets()[String(target).toLowerCase()];
+  const members = findSet(loadSets(), String(target).toLowerCase());
   if (!members) {
     await withSendContext({ via: 'manual', actor, message }, () =>
       deliverSchedule(target, { message, filePath }, { varyText: false }));

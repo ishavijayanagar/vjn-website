@@ -65,6 +65,7 @@ test('parsePlanningCommand accepts send only', () => {
   assert.strictEqual(parsePlanningCommand('@sandesha send this').ok, true);
   assert.strictEqual(parsePlanningCommand('@sandesha schedule').ok, false);
   assert.strictEqual(parsePlanningCommand('send to family').ok, false);
+  assert.strictEqual(parsePlanningCommand('@sv send to bc grps').setHint, 'bc grps');
 
   const now = parsePlanningCommand('@sandesha send this now');
   assert.strictEqual(now.ok, true);
