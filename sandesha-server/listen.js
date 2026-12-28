@@ -371,8 +371,8 @@ function mountPlanningSendWizard(c) {
       models: process.env.OPENROUTER_PLANNING_MODEL || process.env.OPENROUTER_MODEL,
       zdr: process.env.OPENROUTER_ZDR === '1',
       allowTraining: !!process.env.OPENROUTER_PLANNING_MODEL,
-      // Free models are often slower than the 12s default.
-      timeoutMs: process.env.OPENROUTER_PLANNING_MODEL ? 30000 : undefined,
+      // After this the built-in rules take over.
+      timeoutMs: 15000,
       log,
     }),
   });
