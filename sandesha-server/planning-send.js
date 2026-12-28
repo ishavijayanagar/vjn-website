@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { matchSetNames, readSetNames, findSet, loose } = require('./set-names');
 const { parseTimes, formatWhen, IST_MS } = require('./planning-time');
+const { quip } = require('./quips');
 
 const SESSION_TTL_MS = 15 * 60 * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -315,53 +316,8 @@ const HELP_QUESTION =
   '• *See scheduled* — `@sandesha queue`\n' +
   '• *Remove one* — `@sandesha cancel 1`';
 
-const CHEERS = [
-  "Let's make it happen! 🙏",
-  'Off it goes! 🚀',
-  'Onwards! ✨',
-  'All set, here we go! 💪',
-  'Spreading the word! 📣',
-  'Consider it in motion! 🎉',
-];
-
 /** A random send-off added under each success message. */
-const cheer = () => CHEERS[Math.floor(Math.random() * CHEERS.length)];
-
-/** A light opening line, so the questions do not read like a form. */
-const QUIPS = {
-  confirm: [
-    'Flyer is warmed up and doing stretches. 🤸',
-    'Finger hovering over the button… 👆',
-    'Last call before it goes on its world tour. 🌍',
-    'Measure twice, forward once. 📏',
-    'Phones across Vijayanagar are about to buzz. 📳',
-  ],
-  set: [
-    'So many groups, only one of you. 🎯',
-    'Who is the lucky audience today? 🎟️',
-    'I can send anywhere, but I cannot read minds (yet). 🔮',
-  ],
-  when: [
-    'Now, or shall we build some suspense? 🥁',
-    'Timing is everything, ask any comedian. ⏱️',
-    'Early bird or night owl? 🦉',
-  ],
-  quiet: [
-    'Shhh… the groups are sleeping. 😴',
-    'A ping at this hour wins no friends. 🌙',
-  ],
-  help: [
-    'I am all ears, well, all text. 👂',
-    'At your service, no chai required. ☕',
-    'You called? I was just counting groups. 🤓',
-  ],
-  stop: [
-    'Poof! It never happened. 🪄',
-    'Brakes applied. Nothing went out. 🛑',
-    'Back in the drawer it goes. 🗄️',
-  ],
-};
-const quip = (kind) => QUIPS[kind][Math.floor(Math.random() * QUIPS[kind].length)];
+const cheer = () => quip('done');
 
 /** One readable line saying why something failed. */
 const reasonOf = (err) => String(err?.message || err || 'unknown error').split('\n')[0].slice(0, 200);
@@ -1078,13 +1034,7 @@ function createPlanningSendWizard(deps) {
     }
 
     touchSession(chatId, operatorId, sessionPatch);
-    if (parsed.when === 'now') {
-      await botReply(msg, `${text}\n\n_(You said *now* — pick a set, then say *yes* to send.)_`);
-    } else if (parsed.when === 'schedule' && parsed.timeStr) {
-      await botReply(msg, `${text}\n\n_(Scheduled for *${parsed.timeStr}* after you pick a set.)_`);
-    } else {
-      await botReply(msg, text);
-    }
+    await botReply(msg, text);
     return true;
   }
 

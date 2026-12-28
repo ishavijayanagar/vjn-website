@@ -1,6 +1,7 @@
 const { Client, LocalAuth, MessageMedia, Message } = require('whatsapp-web.js');
 const { findSet } = require('./set-names');
 const { createDailySummary } = require('./daily-summary');
+const { startQuips } = require('./quips');
 const auth = require('./auth');
 const { openDb, shared } = require('./db');
 const { createVjnUsers } = require('./vjn-users');
@@ -5065,6 +5066,14 @@ const dailySummary = createDailySummary({
 function startScheduler() {
   if (schedulerInterval) return;
   log('[SCHEDULER] Starting scheduler...');
+
+  startQuips({
+    apiKey: process.env.OPENROUTER_API_KEY,
+    models: process.env.OPENROUTER_PLANNING_MODEL || process.env.OPENROUTER_MODEL,
+    zdr: process.env.OPENROUTER_ZDR === '1',
+    allowTraining: !!process.env.OPENROUTER_PLANNING_MODEL,
+    log,
+  });
 
   // Run once immediately
   runSchedulerCheck();
