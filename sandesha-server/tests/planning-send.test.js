@@ -210,9 +210,9 @@ function aiRig(chatId, interpret) {
 test('free wording is read by AI and confirmed before scheduling', async () => {
   const rig = aiRig('ai-1@g.us', async () => ({ intent: 'send', set: 'seva', when: 'schedule', time: '2099-01-01 18:00' }));
   await rig.say('@sandesha can this go to seva on new year evening?', { body: 'Hello draft' });
-  assert.ok(rig.replies[0].includes('*seva*') && rig.replies[0].includes('*1* — yes'), rig.replies[0]);
+  assert.ok(rig.replies[0].includes('*seva*') && rig.replies[0].includes('*yes* to confirm'), rig.replies[0]);
   assert.strictEqual(rig.saved.length, 0);
-  await rig.say('1');
+  await rig.say('yes');
   assert.strictEqual(rig.saved.length, 1);
   assert.strictEqual(rig.saved[0].runAt, '2099-01-01T12:30:00.000Z');
   const done = rig.replies[rig.replies.length - 1];
@@ -398,6 +398,7 @@ test('a schedule made here is credited to the planning group and noted for Activ
   });
   const trigger = { from: chatId, fromMe: true, body: '@sandesha send it at 6pm to vols', hasQuotedMsg: true, author: '919876543210@c.us', id: { _serialized: 'tr9' } };
   await wizard.tryStartFromTrigger(trigger, '919876543210');
+  await wizard.handleSession({ from: chatId, fromMe: true, body: 'yes', author: '919876543210@c.us' }, '919876543210');
   assert.strictEqual(saved.length, 1);
   assert.deepStrictEqual(saved[0].createdBy, PLANNING_ACTOR);
   assert.strictEqual(saved[0].source, 'planning-group');
@@ -433,6 +434,7 @@ test('send now here carries one shared id, the planning-group name and the text'
   });
   const trigger = { from: chatId, fromMe: true, body: '@sandesha send it now to vols', hasQuotedMsg: true, author: '919876543210@c.us', id: { _serialized: 'tr8' } };
   await wizard.tryStartFromTrigger(trigger, '919876543210');
+  await wizard.handleSession({ from: chatId, fromMe: true, body: 'yes', author: '919876543210@c.us' }, '919876543210');
   assert.strictEqual(opts.length, 1);
   const ctx = opts[0].sendContext;
   assert.strictEqual(ctx.via, 'planning-group');

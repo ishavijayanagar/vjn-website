@@ -2,7 +2,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { matchSetNames, findSet } = require('./set-names');
+const { matchSetNames, readSetNames, findSet, loose } = require('./set-names');
+const { parseTimes, formatWhen, IST_MS } = require('./planning-time');
 
 const SESSION_TTL_MS = 15 * 60 * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -69,6 +70,18 @@ function parsePlanningQueueCommand(body) {
   if (/^(queue|queued|list|schedules)$/.test(t)) return { action: 'list' };
   const m = t.match(/^cancel\s+(\d+)$/);
   if (m) return { action: 'cancelSchedule', num: parseInt(m[1], 10) };
+  if (/^(summary|today)$/.test(t)) return { action: 'summary' };
+  if (/^nicknames?$/.test(t)) return { action: 'nicknames' };
+  let n = t.match(/^(?:move|shift|reschedule|change) (?:#?(\d+)|the (.+?) one) to (.+)$/);
+  if (n) return { action: 'move', num: n[1] ? parseInt(n[1], 10) : null, at: n[2] || null, timeStr: n[3] };
+  n = t.match(/^(?:also send|send|add) #?(\d+) (?:also )?to (.+?)(?: too| also| as well)?$/);
+  if (n) return { action: 'addSet', num: parseInt(n[1], 10), setHint: n[2] };
+  n = t.match(/^call (.+?) as (.+)$/);
+  if (n) return { action: 'nickname', setHint: n[1], name: n[2] };
+  n = t.match(/^(.+?) means (.+)$/);
+  if (n) return { action: 'nickname', setHint: n[2], name: n[1] };
+  n = t.match(/^forget (.+)$/);
+  if (n) return { action: 'forget', name: n[1] };
   return null;
 }
 
@@ -108,15 +121,17 @@ function parsePlanningCommand(body) {
   // "send", "send this", "send it", "send that (one)", optionally with "out".
   const THIS = '(?:\\s+(?:this|it|that)(?:\\s+one)?(?:\\s+out)?)?';
 
+  const DAY_WORDS = '(?:today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day)';
   let setHint = null;
   // "@sv send to bc grps" needs no "this"; untagged "send to family" is another command.
   const tagged = remainder !== String(body || '').trim().replace(/[!.]+$/, '').trim();
   const mayIncludeSet = new RegExp(`\\bsend${THIS}\\s+(?:now|at\\b)`, 'i').test(remainder)
+    || new RegExp(`\\bsend${THIS}\\s+(?:on\\s+)?${DAY_WORDS}\\b`, 'i').test(remainder)
     || new RegExp(`^send(?:\\s+(?:this|it|that)(?:\\s+one)?(?:\\s+out)?)${tagged ? '?' : ''}\\s+to\\s+`, 'i').test(remainder);
   if (mayIncludeSet) {
     const toMatch = remainder.match(
       // Set names may be typed with spaces: "to hatha yoga vols now".
-      /\bto\s+([a-z0-9_-]+(?:(?:\s*[+&,]\s*|\s+)(?!(?:now|at|today|tomorrow)\b)[a-z0-9_-]+)*)/i,
+      /\bto\s+([a-z0-9_-]+(?:(?:\s*[+&,]\s*|\s+)(?!(?:(?:and\s+)?(?:now|at|on|today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day|\d{1,2}(?:[.:]\d{2})?\s*(?:am|pm))\b))[a-z0-9_-]+)*)/i,
     );
     if (toMatch) {
       setHint = toMatch[1];
@@ -132,6 +147,11 @@ function parsePlanningCommand(body) {
   const atMatch = rem.match(new RegExp(`^send${THIS}\\s+at\\s+(.+)$`));
   if (atMatch) {
     return { ok: true, command: 'send', when: 'schedule', timeStr: atMatch[1].trim(), setHint };
+  }
+
+  const dayMatch = rem.match(new RegExp(`^send${THIS}\\s+(?:on\\s+)?(${DAY_WORDS}\\b.*)$`));
+  if (dayMatch && parseTimes(dayMatch[1])) {
+    return { ok: true, command: 'send', when: 'schedule', timeStr: dayMatch[1].trim(), setHint };
   }
 
   if (new RegExp(`^send${THIS}$`).test(rem) || /^send\s+(?:this|it|that)\b/.test(rem)) {
@@ -257,7 +277,7 @@ function formatSetsMenu(sets, planningGroupJid) {
   if (keys.length === 0) {
     return { text: 'No group sets defined. Add sets in the dashboard or groups.json first.', setKeys: [] };
   }
-  let text = '📋 *Pick a set to send to:*\n\n';
+  let text = `${quip('set')}\n\n📋 *Pick a set to send to:*\n\n`;
   keys.forEach((k, i) => {
     const members = sets[k] || [];
     const outward = broadcastCount(members, planningGroupJid);
@@ -307,6 +327,42 @@ const CHEERS = [
 /** A random send-off added under each success message. */
 const cheer = () => CHEERS[Math.floor(Math.random() * CHEERS.length)];
 
+/** A light opening line, so the questions do not read like a form. */
+const QUIPS = {
+  confirm: [
+    'Flyer is warmed up and doing stretches. 🤸',
+    'Finger hovering over the button… 👆',
+    'Last call before it goes on its world tour. 🌍',
+    'Measure twice, forward once. 📏',
+    'Phones across Vijayanagar are about to buzz. 📳',
+  ],
+  set: [
+    'So many groups, only one of you. 🎯',
+    'Who is the lucky audience today? 🎟️',
+    'I can send anywhere, but I cannot read minds (yet). 🔮',
+  ],
+  when: [
+    'Now, or shall we build some suspense? 🥁',
+    'Timing is everything, ask any comedian. ⏱️',
+    'Early bird or night owl? 🦉',
+  ],
+  quiet: [
+    'Shhh… the groups are sleeping. 😴',
+    'A ping at this hour wins no friends. 🌙',
+  ],
+  help: [
+    'I am all ears, well, all text. 👂',
+    'At your service, no chai required. ☕',
+    'You called? I was just counting groups. 🤓',
+  ],
+  stop: [
+    'Poof! It never happened. 🪄',
+    'Brakes applied. Nothing went out. 🛑',
+    'Back in the drawer it goes. 🗄️',
+  ],
+};
+const quip = (kind) => QUIPS[kind][Math.floor(Math.random() * QUIPS[kind].length)];
+
 /** One readable line saying why something failed. */
 const reasonOf = (err) => String(err?.message || err || 'unknown error').split('\n')[0].slice(0, 200);
 
@@ -322,8 +378,9 @@ function isExactCommand(body) {
 /** What to type next, for a reply that did not fit the step the wizard is waiting on. */
 /** The set named in a send the rules understand completely, else null. */
 function clearSendSetHint(body) {
-  const { ok, setHint } = parsePlanningCommand(body);
+  const { ok, when, timeStr, setHint } = parsePlanningCommand(body);
   if (!ok || !setHint) return null;
+  if (when === 'schedule' && parseTimes(timeStr)) return setHint;
   const rest = stripMentionTokens(body).replace(`to ${setHint}`, ' ').replace(/\s+/g, ' ');
   return isExactCommand(rest) ? setHint : null;
 }
@@ -348,8 +405,13 @@ function wrongReplyGuide(session) {
       stop
     );
   }
+  if (session.step === 'await_quiet') {
+    return `Reply with *only* 1 or 2.\n${stop}`;
+  }
   if (session.step === 'await_confirm') {
-    return `Reply *1* for yes, or *2* to change.\n${stop}`;
+    return session.action === 'send'
+      ? `Reply *yes* to confirm, or *no* to change.\n${stop}`
+      : `Reply *1* for yes, or *2* for no.\n${stop}`;
   }
   if (session.step === 'await_time') {
     return (
@@ -395,7 +457,14 @@ function createPlanningSendWizard(deps) {
     cancelScheduleById,
     findCachedMediaByStanza,
     onScheduleCreated,
+    loadNicknames = () => ({}),
+    saveNicknames,
+    quiet,
+    updateSchedule,
+    summaryText,
   } = deps;
+  const names = (hint, keys) => readSetNames(hint, keys, loadNicknames());
+  const nameOf = (hint, keys) => names(hint, keys)?.key || null;
 
   const configuredOperators = normalizeOperatorAllowlist(configuredOperator, normalizePhoneDigits);
   const { interpret } = deps;
@@ -409,7 +478,120 @@ function createPlanningSendWizard(deps) {
     return at.getTime() > Date.now() ? at : null;
   }
 
-  async function handleQueueCommand(msg) {
+  /** Every time asked for: the AI's stamp, typed words, or a date the server's parser knows. */
+  function whenTimes(timeStr) {
+    if (/^\d{4}-/.test(String(timeStr || ''))) {
+      const at = parseWhen(timeStr);
+      return at ? { times: [at], guessed: false } : null;
+    }
+    const read = parseTimes(timeStr);
+    if (read) return read;
+    const at = timeStr && parseScheduleTime ? parseScheduleTime(timeStr) : null;
+    return at ? { times: [at], guessed: false } : null;
+  }
+
+  const inQuiet = (date) => !!quiet?.inQuietHours(date);
+
+  /** When quiet hours end, on the hour (the server's answer can be up to 30 minutes past it). */
+  function quietEnd(date) {
+    const end = quiet.quietHoursEndAt(date).getTime() + IST_MS;
+    return new Date(end - (end % 3600000) - IST_MS);
+  }
+
+  /** Ask before anything goes out, or is left waiting, inside quiet hours. True if it asked. */
+  async function warnQuiet(msg, session, times) {
+    const late = times ? times.filter(inQuiet) : inQuiet(new Date()) ? [new Date()] : [];
+    if (session.quietOk || !late.length) return false;
+    const end = quietEnd(late[0]);
+    const chatId = session.chatId || chatIdFor(msg, null);
+    touchSession(chatId, session.operatorId, { ...session, step: 'await_quiet', runAts: times?.map((t) => t.toISOString()) || null });
+    await botReply(msg, `${quip('quiet')}\n\n` + (times
+      ? `🌙 *${late.map(formatWhen).join(', ')}* is in quiet hours, so it would wait.\n\n*1* — schedule it for *${formatWhen(end)}*\n*2* — keep the time I gave\n\nTo stop: *cancel*`
+      : `🌙 It is quiet hours now.\n\n*1* — send at *${formatWhen(end)}* instead\n*2* — send now anyway\n\nTo stop: *cancel*`));
+    return true;
+  }
+
+  async function handleNickname(msg, cmd) {
+    const saved = { ...loadNicknames() };
+    if (cmd.action === 'nicknames') {
+      const list = Object.entries(saved).map(([k, v]) => `• ${k} → *${v}*`).join('\n');
+      await botReply(msg, list ? `*Nicknames*\n${list}` : 'No nicknames yet. Say e.g. *@sv seniors means center grps*');
+      return true;
+    }
+    if (!saveNicknames) return false;
+    if (cmd.action === 'forget') {
+      const had = saved[loose(cmd.name)];
+      delete saved[loose(cmd.name)];
+      saveNicknames(saved);
+      await botReply(msg, had ? `Forgot *${cmd.name}*.` : `I have no nickname *${cmd.name}*.`);
+      return true;
+    }
+    const keys = Object.keys(loadSets() || {});
+    const set = matchSetNames(cmd.setHint, keys);
+    if (!set || set.includes('+')) return false;
+    saveNicknames({ ...saved, [loose(cmd.name)]: set });
+    await botReply(msg, `Got it: *${cmd.name}* means *${set}*.`);
+    return true;
+  }
+
+  /** "move 2 to 8pm", "add 2 to bc": shown first, changed on *1*. */
+  async function askChange(msg, chat, cmd) {
+    const rows = listUpcomingSchedules(loadSchedules);
+    let row = cmd.num ? rows[cmd.num - 1] : null;
+    if (!row && cmd.at) {
+      const wanted = whenTimes(cmd.at)?.times[0];
+      const sameClock = wanted ? rows.filter((r) => new Date(r.runAt).getTime() % 86400000 === wanted.getTime() % 86400000) : [];
+      if (sameClock.length === 1) [row] = sameClock;
+    }
+    if (!row || !updateSchedule) {
+      await botReply(msg, `Which one? Use its number.\n\n${formatQueueMenu(rows)}`);
+      return true;
+    }
+    const preview = String(row.message || '(media)').replace(/\s+/g, ' ').slice(0, 60);
+    let patch;
+    let question;
+    if (cmd.action === 'move') {
+      const at = whenTimes(cmd.timeStr)?.times[0];
+      if (!at) {
+        await botReply(msg, `I could not read that time.\nTry:\n${TIME_EXAMPLES}`);
+        return true;
+      }
+      patch = { runAt: at.toISOString() };
+      question = `Move "${preview}" → *${row.target}* to *${formatWhen(at)}*?${inQuiet(at) ? '\n🌙 That is in quiet hours, so it would wait.' : ''}`;
+    } else {
+      const sets = loadSets();
+      const extra = nameOf(cmd.setHint, Object.keys(sets || {}));
+      if (!extra || !row.isSet) {
+        await botReply(msg, extra ? 'That one goes to a single chat, so I cannot add a set to it.' : `I know no set called *${cmd.setHint}*.`);
+        return true;
+      }
+      const target = [...new Set(`${row.target}+${extra}`.toLowerCase().split('+'))].join('+');
+      patch = { target };
+      question = `Send "${preview}" to *${target}* (${broadcastCount(findSet(sets, target), getPlanningGroupJid?.())} groups) on *${formatWhen(new Date(row.runAt))}*?`;
+    }
+    const operatorId = resolveOperatorId(msg, configuredOperators, normalizePhoneDigits, getMyNumber);
+    const chatId = chatIdFor(msg, chat);
+    clearSession(chatId, operatorId);
+    touchSession(chatId, operatorId, { step: 'await_confirm', action: 'change', changeId: row.id, patch });
+    await botReply(msg, `${question}\n\n*1* — yes\n*2* — no`);
+    return true;
+  }
+
+  /** Nothing goes out, now or later, without a *yes*. True if it asked for one. */
+  async function askYes(msg, session, times) {
+    if (session.confirmed) return false;
+    const chatId = session.chatId || chatIdFor(msg, null);
+    const outward = broadcastCount(findSet(loadSets(), session.setKey), getPlanningGroupJid?.());
+    const at = times ? `on *${times.map(formatWhen).join('* and *')}*` : '*now*';
+    const preview = String(session.messageText || '(flyer)').replace(/\s+/g, ' ').slice(0, 80);
+    touchSession(chatId, session.operatorId, {
+      ...session, step: 'await_confirm', action: 'send', runAts: times?.map((t) => t.toISOString()) || null,
+    });
+    await botReply(msg, `${quip('confirm')}\n\nSend this to *${session.setKey}* (${outward} group${outward === 1 ? '' : 's'}) ${at}?\n"${preview}"\n\nReply *yes* to confirm, or *no* to change.\nTo stop: *cancel*`);
+    return true;
+  }
+
+  async function handleQueueCommand(msg, chat) {
     const cmd = parsePlanningQueueCommand(msg.body);
     if (!cmd) return false;
 
@@ -420,6 +602,20 @@ function createPlanningSendWizard(deps) {
       const rows = listUpcomingSchedules(loadSchedules);
       await botReply(msg, formatQueueMenu(rows));
       return true;
+    }
+
+    if (cmd.action === 'summary') {
+      if (!summaryText) return false;
+      await botReply(msg, summaryText());
+      return true;
+    }
+
+    if (cmd.action === 'nicknames' || cmd.action === 'nickname' || cmd.action === 'forget') {
+      return handleNickname(msg, cmd);
+    }
+
+    if (cmd.action === 'move' || cmd.action === 'addSet') {
+      return askChange(msg, chat, cmd);
     }
 
     if (cmd.action === 'cancelSchedule') {
@@ -541,6 +737,8 @@ function createPlanningSendWizard(deps) {
   }
 
   async function executeSendNow(msg, session) {
+    if (await warnQuiet(msg, session, null)) return;
+    if (await askYes(msg, session, null)) return;
     const runSession = { ...session };
     let quotedMsg = await resolveTriggerQuotedMsg(msg, runSession);
 
@@ -584,13 +782,15 @@ function createPlanningSendWizard(deps) {
   }
 
   async function executeSchedule(msg, session, timeStr) {
-    const runAt = parseWhen(timeStr);
-    if (!runAt) {
+    const times = session.runAts?.map((t) => new Date(t)) || whenTimes(timeStr)?.times;
+    if (!times) {
       await botReply(msg, wrongReplyGuide({ step: 'await_time' }));
       // Keep everything the wizard knows, so the corrected time still has its set and draft.
       touchSession(session.chatId || chatIdFor(msg, null), session.operatorId, { ...session, step: 'await_time' });
       return;
     }
+    if (await warnQuiet(msg, session, times)) return;
+    if (await askYes(msg, session, times)) return;
 
     const setKey = session.setKey;
     try {
@@ -625,34 +825,36 @@ function createPlanningSendWizard(deps) {
     }
 
     const schedules = loadSchedules();
-    const runAtIso = runAt.toISOString();
-    const targetNorm = setKey.toLowerCase();
-    const schedule = {
-      id: nextLocalScheduleId(schedules),
-      message: messageText || '(media)',
-      target: setKey,
-      isSet: true,
-      runAt: runAtIso,
-      createdAt: new Date().toISOString(),
-      createdBy: PLANNING_ACTOR,
-      createdByPhone: session.operatorId || null,
-      source: 'planning-group',
-    };
-    if (filePath) schedule.filePath = filePath;
-    if (session.sourcePromoId) schedule.sourceId = String(session.sourcePromoId);
-
-    schedules.push(schedule);
+    const made = times.map((runAt) => {
+      const schedule = {
+        id: nextLocalScheduleId(schedules),
+        message: messageText || '(media)',
+        target: setKey,
+        isSet: true,
+        runAt: runAt.toISOString(),
+        createdAt: new Date().toISOString(),
+        createdBy: PLANNING_ACTOR,
+        createdByPhone: session.operatorId || null,
+        source: 'planning-group',
+      };
+      if (filePath) schedule.filePath = filePath;
+      if (session.sourcePromoId) schedule.sourceId = String(session.sourcePromoId);
+      schedules.push(schedule);
+      return schedule;
+    });
     saveSchedules(schedules);
-    try { onScheduleCreated?.(schedule); } catch (err) { log(`[PLANNING] activity note failed: ${err.message}`); }
+    for (const schedule of made) {
+      try { onScheduleCreated?.(schedule); } catch (err) { log(`[PLANNING] activity note failed: ${err.message}`); }
+    }
     if (session.sourcePromoId && linkScheduleToPromo) {
-      await linkScheduleToPromo(session.sourcePromoId, schedule.id);
+      await linkScheduleToPromo(session.sourcePromoId, made[0].id);
     }
 
-    const timeUntil = formatTimeUntil(runAt);
-    await botReply(
-      msg,
-      `Scheduled! ✅\n"${schedule.message.substring(0, 80)}${schedule.message.length > 80 ? '…' : ''}" → *${setKey}* (set)\nWill send: ${runAt.toLocaleString()}\n(${timeUntil})\n\n${cheer()}`,
-    );
+    const preview = made[0].message.length > 80 ? `${made[0].message.substring(0, 80)}…` : made[0].message;
+    const when = times.length === 1
+      ? `Will send: ${times[0].toLocaleString()}\n(${formatTimeUntil(times[0])})`
+      : `Will send ${times.length} times:\n${times.map((t) => `• ${formatWhen(t)}`).join('\n')}`;
+    await botReply(msg, `Scheduled! ✅\n"${preview}" → *${setKey}* (set)\n${when}\n\n${cheer()}`);
   }
 
   async function proceedAfterSetKey(msg, operatorId, chat, session, setKey) {
@@ -674,17 +876,6 @@ function createPlanningSendWizard(deps) {
 
     const runSession = { ...session, setKey };
 
-    // Anything the AI read, or a send to several sets, is repeated back before it goes out.
-    if ((session.viaAi || setKey.includes('+')) && (session.when === 'now' || (session.when === 'schedule' && parseWhen(session.timeStr)))) {
-      const at = session.when === 'now' ? null : parseWhen(session.timeStr).toLocaleString('en-IN', {
-        timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
-      });
-      const preview = String(session.messageText || '(flyer)').replace(/\s+/g, ' ').slice(0, 80);
-      touchSession(chatId, operatorId, { ...runSession, step: 'await_confirm', action: 'send' });
-      await botReply(msg, `Send this to *${setKey}* (${outward} group${outward === 1 ? '' : 's'}) ${at ? `on *${at}*` : '*now*'}?\n"${preview}"\n\n*1* — yes\n*2* — change\n\nTo stop: *cancel*`);
-      return true;
-    }
-
     if (session.when === 'now') {
       clearSession(chatId, operatorId);
       await executeSendNow(msg, runSession);
@@ -692,8 +883,7 @@ function createPlanningSendWizard(deps) {
     }
 
     if (session.when === 'schedule' && session.timeStr) {
-      const runAt = parseWhen(session.timeStr);
-      if (!runAt) {
+      if (!whenTimes(session.timeStr)) {
         await botReply(
           msg,
           `Could not understand time: "${session.timeStr}"\nTry: 6pm today, 9am tomorrow, 9:30am monday`,
@@ -707,7 +897,7 @@ function createPlanningSendWizard(deps) {
     }
 
     touchSession(chatId, operatorId, { step: 'await_when', setKey });
-    await botReply(msg, `Set: *${setKey}* (${outward} groups)\n\nReply with *only*:\n*1* — send now\n*2* — schedule for later\n\nTo stop: *cancel*`);
+    await botReply(msg, `${quip('when')}\n\nSet: *${setKey}* (${outward} groups)\n\nReply with *only*:\n*1* — send now\n*2* — schedule for later\n\nTo stop: *cancel*`);
     return true;
   }
 
@@ -766,7 +956,8 @@ function createPlanningSendWizard(deps) {
     await_set: 'which set to send to',
     await_when: 'send now (1) or later (2)',
     await_time: 'what time',
-    await_confirm: 'to confirm the send (yes or change)',
+    await_confirm: 'to confirm (yes or no)',
+    await_quiet: 'what to do about quiet hours (1 or 2)',
   };
 
   /** A free-worded mention. False when the AI cannot answer, so the built-in commands take over. */
@@ -802,7 +993,7 @@ function createPlanningSendWizard(deps) {
 
     if (ai.intent === 'stop' && session) {
       clearSession(chatId, operatorId);
-      await botReply(msg, 'Planning send cancelled.');
+      await botReply(msg, `Planning send cancelled. ${quip('stop')}`);
       return true;
     }
 
@@ -844,7 +1035,10 @@ function createPlanningSendWizard(deps) {
       viaAi: true,
     });
     // A set named in the message still counts if the AI did not pick it up.
-    const named = matchSetNames(parsePlanningCommand(msg.body).setHint, Object.keys(sets || {}));
+    const parsed = parsePlanningCommand(msg.body);
+    const named = nameOf(parsed.setHint, Object.keys(sets || {}));
+    // The AI gives one time; several typed in the message win.
+    if (parsed.timeStr && parseTimes(parsed.timeStr)?.times.length > 1) Object.assign(next, { when: 'schedule', timeStr: parsed.timeStr });
     // The AI names one set only, so several named in the message win.
     const setKey = (named?.includes('+') ? named : ai.set) || named || next.setKey;
     if (setKey) return proceedAfterSetKey(msg, operatorId, chat, next, setKey);
@@ -876,15 +1070,16 @@ function createPlanningSendWizard(deps) {
     const { text, setKeys } = draft.menu;
     const sessionPatch = { ...draft.patch, when: parsed.when ?? null, timeStr: parsed.timeStr || null, viaAi: false };
 
-    const hintedSet = matchSetNames(parsed.setHint, setKeys);
+    const picked = names(parsed.setHint, setKeys);
+    const hintedSet = picked?.key;
     if (hintedSet) {
-      touchSession(chatId, operatorId, sessionPatch);
+      touchSession(chatId, operatorId, { ...sessionPatch, guessed: picked.guessed, quietOk: false, runAts: null });
       return proceedAfterSetKey(msg, operatorId, chat, getSession(chatId, operatorId), hintedSet);
     }
 
     touchSession(chatId, operatorId, sessionPatch);
     if (parsed.when === 'now') {
-      await botReply(msg, `${text}\n\n_(You said *now* — pick a set and it will send immediately.)_`);
+      await botReply(msg, `${text}\n\n_(You said *now* — pick a set, then say *yes* to send.)_`);
     } else if (parsed.when === 'schedule' && parsed.timeStr) {
       await botReply(msg, `${text}\n\n_(Scheduled for *${parsed.timeStr}* after you pick a set.)_`);
     } else {
@@ -913,33 +1108,55 @@ function createPlanningSendWizard(deps) {
 
     if (isCancel(text)) {
       clearSession(chatId, operatorId);
-      await botReply(msg, 'Planning send cancelled.');
+      await botReply(msg, `Planning send cancelled. ${quip('stop')}`);
       return true;
     }
 
     try {
+      if (session.step === 'await_quiet') {
+        if (text !== '1' && text !== '2') return guide();
+        const runSession = { ...session, quietOk: true };
+        const end = quietEnd(session.runAts ? new Date(session.runAts.find((t) => inQuiet(new Date(t)))) : new Date());
+        clearSession(chatId, operatorId);
+        if (text === '1') {
+          runSession.runAts = session.runAts
+            ? session.runAts.map((t) => (inQuiet(new Date(t)) ? quietEnd(new Date(t)).toISOString() : t))
+            : [end.toISOString()];
+          await executeSchedule(msg, runSession, session.timeStr);
+        } else if (session.runAts) {
+          await executeSchedule(msg, runSession, session.timeStr);
+        } else {
+          await executeSendNow(msg, runSession);
+        }
+        return true;
+      }
+
       if (session.step === 'await_confirm') {
         const answer = text.toLowerCase();
-        if (answer === '1' || answer === 'yes') {
-          const runSession = { ...session };
+        // A send takes the word itself; a change to the queue also takes 1.
+        if (answer === 'yes' || (answer === '1' && session.action !== 'send')) {
+          const runSession = { ...session, confirmed: true };
           clearSession(chatId, operatorId);
-          if (session.action === 'remove') {
+          if (session.action === 'change') {
+            const ok = updateSchedule(session.changeId, session.patch);
+            await botReply(msg, ok ? `Changed ✅\n${cheer()}` : '❌ Could not change it.\nReason: it is no longer in the queue.');
+          } else if (session.action === 'remove') {
             const ok = cancelScheduleById ? cancelScheduleById(session.cancelId) : false;
             await botReply(msg, ok ? `Removed ✅\n${cheer()}` : '❌ Could not remove it.\nReason: it is no longer in the queue (it may have already gone out).');
-          } else if (session.when === 'now') {
-            await executeSendNow(msg, runSession);
-          } else {
+          } else if (session.runAts) {
             await executeSchedule(msg, runSession, session.timeStr);
+          } else {
+            await executeSendNow(msg, runSession);
           }
           return true;
         }
         if (answer === '2' || answer === 'no') {
-          if (session.action === 'remove') {
+          if (session.action === 'remove' || session.action === 'change') {
             clearSession(chatId, operatorId);
             await botReply(msg, 'Kept it.');
             return true;
           }
-          touchSession(chatId, operatorId, { step: 'await_set', setKey: null, when: null, timeStr: null, viaAi: false });
+          touchSession(chatId, operatorId, { step: 'await_set', setKey: null, when: null, timeStr: null, viaAi: false, runAts: null, quietOk: false });
           await botReply(msg, formatSetsMenu(loadSets(), getPlanningGroupJid?.()).text);
           return true;
         }
@@ -947,9 +1164,9 @@ function createPlanningSendWizard(deps) {
       }
 
       if (session.step === 'await_set') {
-        const setKey = matchSetNames(text, session.setKeys);
-        if (!setKey) return guide();
-        return proceedAfterSetKey(msg, operatorId, chat, session, setKey);
+        const picked = names(text, session.setKeys);
+        if (!picked) return guide();
+        return proceedAfterSetKey(msg, operatorId, chat, { ...session, guessed: picked.guessed }, picked.key);
       }
 
       if (session.step === 'await_when') {
@@ -1014,16 +1231,17 @@ function createPlanningSendWizard(deps) {
 
     if (mentioned && interpret && stripMentionTokens(msg.body) && !isExactCommand(msg.body)
       // A known set and nothing unread: the rules take it, without the AI.
-      && !matchSetNames(clearSendSetHint(msg.body), Object.keys(loadSets() || {}))) {
+      && !parsePlanningQueueCommand(msg.body)
+      && !nameOf(clearSendSetHint(msg.body), Object.keys(loadSets() || {}))) {
       // An exact set name or a readable time, typed as an answer, needs no AI.
       const session = getSession(chatId, operatorId);
       const text = stripMentionTokens(msg.body);
-      const isAnswer = (session?.step === 'await_set' && matchSetNames(text, session.setKeys))
-        || (session?.step === 'await_time' && parseScheduleTime?.(text));
+      const isAnswer = (session?.step === 'await_set' && nameOf(text, session.setKeys))
+        || (session?.step === 'await_time' && whenTimes(text));
       if (!isAnswer && await handleWithAi(msg, operatorId, chat)) return true;
     }
 
-    if (await handleQueueCommand(msg)) return true;
+    if (await handleQueueCommand(msg, chat)) return true;
 
     // New @sandesha/@sv send always restarts the wizard (do not treat "send" as a set name).
     if (await isFreshPlanningTrigger(msg, chat)) {
@@ -1056,7 +1274,7 @@ function createPlanningSendWizard(deps) {
     }
 
     // A tag never goes unanswered.
-    await botReply(msg, HELP_QUESTION);
+    await botReply(msg, `${quip('help')}\n\n${HELP_QUESTION}`);
     return true;
   }
 

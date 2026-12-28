@@ -1,5 +1,6 @@
 const { Client, LocalAuth, MessageMedia, Message } = require('whatsapp-web.js');
 const { findSet } = require('./set-names');
+const { createDailySummary } = require('./daily-summary');
 const auth = require('./auth');
 const { openDb, shared } = require('./db');
 const { createVjnUsers } = require('./vjn-users');
@@ -366,6 +367,11 @@ function mountPlanningSendWizard(c) {
     findCachedMediaByStanza: (stanza) => planningMedia.findCachedPathForStanza(stanza),
     stanzaIdFromMsg: (msg) => planningMedia.stanzaId(msg),
     cancelScheduleById: cancelPlanningScheduleById,
+    loadNicknames: () => stateStore.getJson('set_nicknames') || {},
+    saveNicknames: (map) => stateStore.setJson('set_nicknames', map),
+    quiet: safety,
+    updateSchedule: updateScheduleById,
+    summaryText: () => dailySummary.now(),
     interpret: createPlanningAi({
       apiKey: process.env.OPENROUTER_API_KEY,
       models: process.env.OPENROUTER_PLANNING_MODEL || process.env.OPENROUTER_MODEL,
@@ -2959,13 +2965,15 @@ async function runPlanningSetFanOut({ setKey, targets, replyMsg, deliver: delive
 
 /** A send arranged in the planning group failed later: say so there, with the reason. */
 async function tellPlanningGroup(text) {
-  if (!planningGroupJid) return;
+  if (!planningGroupJid) return false;
   const full = formatBotReply(text);
   trackReply(full);
   try {
     await client.sendMessage(planningGroupJid, full);
+    return true;
   } catch (err) {
-    log(`[PLANNING] could not post the failure: ${err.message}`);
+    log(`[PLANNING] could not post to the planning group: ${err.message}`);
+    return false;
   }
 }
 
@@ -5029,6 +5037,31 @@ function dropScheduleMedia(filePath, remaining) {
   } catch { /* already gone */ }
 }
 
+/** Change a queued send from the planning group; a failed one gets a fresh start. */
+function updateScheduleById(id, patch) {
+  const rows = loadSchedules();
+  const row = rows.find((s) => String(s.id) === String(id));
+  if (!row) return false;
+  Object.assign(row, patch);
+  if (patch.runAt) for (const k of ['failed', 'attempts', 'nextRetryAt', 'lastError', 'lastFailedAt', 'failedTarget', 'status']) delete row[k];
+  saveSchedules(rows);
+  return true;
+}
+
+const dailySummary = createDailySummary({
+  times: {
+    morning: process.env.SANDESHA_SUMMARY_MORNING || '08:00',
+    evening: process.env.SANDESHA_SUMMARY_EVENING || '20:00',
+  },
+  post: (text) => tellPlanningGroup(text),
+  store: {
+    load: () => stateStore.getJson('summary_sent') || {},
+    save: (v) => stateStore.setJson('summary_sent', v),
+  },
+  loadSchedules: () => loadSchedules(),
+  loadEvents: (since) => activity.loadActivity({ limit: 500, sinceIso: since.toISOString() }),
+});
+
 function startScheduler() {
   if (schedulerInterval) return;
   log('[SCHEDULER] Starting scheduler...');
@@ -5058,6 +5091,10 @@ function startScheduler() {
   schedulerInterval = setInterval(() => {
     runSchedulerCheck();
   }, 30000);
+
+  setInterval(() => {
+    dailySummary.tick().catch((err) => log(`[SUMMARY] ${err.message}`));
+  }, 60000);
 
   // Heads-up push ~15 min before each scheduled send.
   runScheduleHeadsUp();
