@@ -96,7 +96,9 @@ const LOG_FILE = path.join(__dirname, 'sandesha.log');
 const stateStore = createStateStore(shared());
 stateStore.importLegacy(__dirname, (m) => console.log(m));
 require('./planning-config').useStore(stateStore);
-useGroups(() => stateStore.getJson('groups_cache')?.data);
+// The planning wizard refreshes this from WhatsApp; the saved list covers the rest.
+let liveGroups = null;
+useGroups(() => liveGroups || stateStore.getJson('groups_cache')?.data);
 activity.useDb(shared());
 safety.useDb(shared());
 
@@ -326,6 +328,11 @@ function mountPlanningSendWizard(c) {
   });
   planningSendWizard = createPlanningSendWizard({
     loadSets,
+    loadGroups: async () => {
+      // A slow WhatsApp must not hold up the reply; the saved list is used instead.
+      const list = await Promise.race([apiHandlers?.getGroupsBrief(), delay(10000)]);
+      if (list?.length) liveGroups = list;
+    },
     botReply,
     log,
     normalizePhoneDigits,

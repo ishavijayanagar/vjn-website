@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { matchSetNames, findSet, findAudience, useGroups } = require('../set-names');
+const { matchSetNames, findSet, findAudience, useGroups, unreadNames } = require('../set-names');
 
 const keys = ['center_grps', 'testing_grp', 'hatha_yoga_vols', 'bc_grps'];
 
@@ -35,5 +35,11 @@ test('group names typed beside sets', () => {
   const read = parsePlanningCommand('@sv send to Sunday Satsang, Youth (North) at 6pm today');
   assert.strictEqual(read.setHint, 'Sunday Satsang, Youth (North)');
   assert.strictEqual(read.timeStr, '6pm today');
+  useGroups(() => [{ name: 'Isha RR Nagar Sangha', jid: 'r@g.us' }, { name: 'Vijayanagar Isha Sangha', jid: 'v@g.us' }]);
+  assert.strictEqual(matchSetNames('isha RR nagar and Vijayanagar Sangha grp', keys), 'isha rr nagar sangha+vijayanagar isha sangha');
+  assert.deepStrictEqual(unreadNames('sangha and nobody', keys), [
+    { name: 'sangha', like: ['Isha RR Nagar Sangha', 'Vijayanagar Isha Sangha'] },
+    { name: 'nobody', like: [] },
+  ]);
   useGroups(() => []);
 });

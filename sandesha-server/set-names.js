@@ -35,13 +35,28 @@ let groupSource = () => [];
 const useGroups = (fn) => { groupSource = fn; };
 const listGroups = () => (groupSource() || []).filter((g) => g?.name && g.jid && g.type !== 'community' && plain(g.name));
 
-/** The one group with this name; with `partial`, else the one group whose name contains it. */
-function findGroup(name, partial) {
-  const n = plain(name);
-  if (!n) return null;
+/**
+ * Groups a typed name could mean: those called exactly that; with `partial`, else those
+ * holding it, or all its words in any order. A trailing "grp" or "group" is not required.
+ */
+function groupsLike(name, partial) {
+  const short = String(name).replace(/\s+(?:wa\s+|whatsapp\s+)?(?:grps?|groups?)\s*$/i, '');
   const all = listGroups();
-  let hit = all.filter((g) => plain(g.name) === n);
-  if (!hit.length && partial && n.length >= 4) hit = all.filter((g) => plain(g.name).includes(n));
+  for (const n of [plain(name), plain(short)]) {
+    const exact = all.filter((g) => plain(g.name) === n);
+    if (exact.length) return exact;
+  }
+  const n = plain(short);
+  if (!partial || n.length < 4) return [];
+  const holds = all.filter((g) => plain(g.name).includes(n));
+  if (holds.length) return holds;
+  const words = short.split(/\s+/).map(plain).filter(Boolean);
+  return all.filter((g) => words.every((w) => plain(g.name).includes(w)));
+}
+
+/** The one group meant, else null. */
+function findGroup(name, partial) {
+  const hit = groupsLike(name, partial);
   return hit.length === 1 ? hit[0] : null;
 }
 
@@ -81,17 +96,28 @@ function readPart(text, keys, saved) {
   const whole = findGroup(part);
   if (whole) return [{ key: groupKey(whole) }];
   const pieces = part.split(/\s*(?:\+|&|\band\b)\s*/i).map((p) => p.replace(/^to\s+/i, '')).filter(Boolean);
-  return pieces.map((p) => matchOne(p, keys, saved));
+  return pieces.map((p) => ({ ...matchOne(p, keys, saved), name: p }));
+}
+
+function readAll(hint, keys, saved) {
+  const whole = findGroup(hint);
+  return whole ? [{ key: groupKey(whole) }]
+    : String(hint).split(/\s*[,\n]\s*/).flatMap((p) => readPart(p, keys, saved));
 }
 
 /** { key, guessed } for what was typed, or null if any part of it names no set or group. */
 function readSetNames(hint, keys, saved = {}) {
   if (!hint || !keys) return null;
-  const whole = findGroup(hint);
-  const found = whole ? [{ key: groupKey(whole) }]
-    : String(hint).split(/\s*[,\n]\s*/).flatMap((p) => readPart(p, keys, saved));
+  const found = readAll(hint, keys, saved);
   if (!found.length || !found.every((f) => f.key)) return null;
   return { key: [...new Set(found.map((f) => f.key))].join('+'), guessed: found.some((f) => !!f.guessed) };
+}
+
+/** The names typed that matched nothing: [{ name, like: [group names it could mean] }]. */
+function unreadNames(hint, keys, saved = {}) {
+  if (!hint || !keys) return [];
+  return readAll(hint, keys, saved).filter((f) => !f.key)
+    .map((f) => ({ name: f.name, like: groupsLike(f.name, true).map((g) => g.name) }));
 }
 
 const matchSetNames = (hint, keys, saved) => readSetNames(hint, keys, saved)?.key || null;
@@ -116,4 +142,4 @@ function findAudience(sets, key) {
   return parts.every(Array.isArray) ? [...new Set(parts.flat())] : undefined;
 }
 
-module.exports = { matchSetNames, readSetNames, findSet, findAudience, useGroups, loose };
+module.exports = { matchSetNames, readSetNames, findSet, findAudience, useGroups, unreadNames, loose };

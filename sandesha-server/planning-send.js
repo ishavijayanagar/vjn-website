@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { matchSetNames, readSetNames, findAudience, loose } = require('./set-names');
+const { matchSetNames, readSetNames, findAudience, unreadNames, loose } = require('./set-names');
 const { parseTimes, formatWhen, IST_MS } = require('./planning-time');
 const { quip } = require('./quips');
 
@@ -418,9 +418,17 @@ function createPlanningSendWizard(deps) {
     quiet,
     updateSchedule,
     summaryText,
+    loadGroups,
   } = deps;
   const names = (hint, keys) => readSetNames(hint, keys, loadNicknames());
   const nameOf = (hint, keys) => names(hint, keys)?.key || null;
+
+  /** Says which typed name failed, and why; empty if all were read. */
+  const unreadNote = (hint, keys) => unreadNames(hint, keys, loadNicknames())
+    .map(({ name, like }) => (like.length
+      ? `❌ *${name}* matches several groups: ${like.slice(0, 6).join(', ')}`
+      : `❌ I found no set or group called *${name}*.`))
+    .join('\n');
 
   const configuredOperators = normalizeOperatorAllowlist(configuredOperator, normalizePhoneDigits);
   const { interpret } = deps;
@@ -1000,7 +1008,9 @@ function createPlanningSendWizard(deps) {
     const setKey = unread ? null : (named?.includes('+') ? named : ai.set) || named || next.setKey;
     if (setKey) return proceedAfterSetKey(msg, operatorId, chat, next, setKey);
     touchSession(chatId, operatorId, { step: 'await_set' });
-    await botReply(msg, formatSetsMenu(sets, getPlanningGroupJid?.()).text);
+    const note = unreadNote(parsed.setHint, Object.keys(sets || {}));
+    const menuText = formatSetsMenu(sets, getPlanningGroupJid?.()).text;
+    await botReply(msg, note ? `${note}\n\n${menuText}` : menuText);
     return true;
   }
 
@@ -1035,7 +1045,8 @@ function createPlanningSendWizard(deps) {
     }
 
     touchSession(chatId, operatorId, sessionPatch);
-    await botReply(msg, parsed.setHint ? `❌ I could not match all of "${parsed.setHint}" to a set or group.\n\n${text}` : text);
+    const note = unreadNote(parsed.setHint, setKeys);
+    await botReply(msg, note ? `${note}\n\n${text}` : text);
     return true;
   }
 
@@ -1179,6 +1190,11 @@ function createPlanningSendWizard(deps) {
 
     const chatId = chatIdFor(msg, chat);
     const mentioned = isSandeshaMentioned(msg, getMyNumber?.(), mentionAliases, normalizePhoneDigits);
+
+    // Group names are about to be read: get the list as WhatsApp has it now.
+    if (mentioned || getSession(chatId, operatorId)?.step === 'await_set') {
+      try { await loadGroups?.(); } catch (err) { log(`[PLANNING] group list: ${err.message}`); }
+    }
 
     if (mentioned && interpret && stripMentionTokens(msg.body) && !isExactCommand(msg.body)
       // A known set and nothing unread: the rules take it, without the AI.
