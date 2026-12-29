@@ -1,5 +1,5 @@
 const { Client, LocalAuth, MessageMedia, Message } = require('whatsapp-web.js');
-const { findSet } = require('./set-names');
+const { findSet, findAudience, useGroups } = require('./set-names');
 const { createDailySummary } = require('./daily-summary');
 const { startQuips } = require('./quips');
 const auth = require('./auth');
@@ -96,6 +96,7 @@ const LOG_FILE = path.join(__dirname, 'sandesha.log');
 const stateStore = createStateStore(shared());
 stateStore.importLegacy(__dirname, (m) => console.log(m));
 require('./planning-config').useStore(stateStore);
+useGroups(() => stateStore.getJson('groups_cache')?.data);
 activity.useDb(shared());
 safety.useDb(shared());
 
@@ -2919,7 +2920,7 @@ async function handleQuotedSend(msg, instructionBody) {
 function broadcastTargetsForSet(setKey) {
   const sets = loadSets();
   const setKeyNorm = String(setKey).toLowerCase();
-  const setGroups = findSet(sets, setKey);
+  const setGroups = findAudience(sets, setKey);
   if (!setGroups?.length) return [];
   const planning = String(planningGroupJid || '').trim();
   return setGroups.filter((j) => {
@@ -3795,7 +3796,7 @@ async function resolveParticipantWids(numbers) {
 async function validateScheduleTarget(target) {
   const lower = target.toLowerCase();
   const sets = loadSets();
-  if (findSet(sets, lower)) return;
+  if (findAudience(sets, lower)) return;
   if (resolveContact(target)) return;
   await resolveTargetJid(target);
 }
@@ -4654,7 +4655,7 @@ Will send: ${runAt.toLocaleString()}`);
   }
 
   const sets = loadSets();
-  const isSet = !!findSet(sets, targetNorm);
+  const isSet = !!findSet(sets, targetNorm) || (targetNorm.includes('+') && !!findAudience(sets, targetNorm));
   const schedule = {
     id: nextLocalScheduleId(schedules),
     message: msgNorm,
@@ -4741,7 +4742,7 @@ Will send: ${runAt.toLocaleString()}`);
   }
 
   const sets = loadSets();
-  const isSet = !!findSet(sets, targetNorm);
+  const isSet = !!findSet(sets, targetNorm) || (targetNorm.includes('+') && !!findAudience(sets, targetNorm));
   const schedule = {
     id: nextLocalScheduleId(schedules),
     message: msgNorm,
@@ -4960,7 +4961,7 @@ function fanOutSchedule(schedule) {
 async function fanOutScheduleInner(schedule) {
   const sets = loadSets();
   const targetKey = String(schedule.target || '').toLowerCase();
-  const setGroups = findSet(sets, targetKey);
+  const setGroups = (schedule.isSet ? findAudience : findSet)(sets, targetKey);
   // Expand sets only when marked isSet (or legacy: target is a set name, not a JID)
   const shouldExpandSet = schedule.isSet === true ||
     (schedule.isSet !== false && Array.isArray(setGroups) && !String(schedule.target).includes('@'));

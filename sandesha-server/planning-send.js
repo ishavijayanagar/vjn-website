@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { matchSetNames, readSetNames, findSet, loose } = require('./set-names');
+const { matchSetNames, readSetNames, findAudience, loose } = require('./set-names');
 const { parseTimes, formatWhen, IST_MS } = require('./planning-time');
 const { quip } = require('./quips');
 
@@ -130,10 +130,10 @@ function parsePlanningCommand(body) {
     || new RegExp(`\\bsend${THIS}\\s+(?:on\\s+)?${DAY_WORDS}\\b`, 'i').test(remainder)
     || new RegExp(`^send(?:\\s+(?:this|it|that)(?:\\s+one)?(?:\\s+out)?)${tagged ? '?' : ''}\\s+to\\s+`, 'i').test(remainder);
   if (mayIncludeSet) {
-    const toMatch = remainder.match(
-      // Set names may be typed with spaces: "to hatha yoga vols now".
-      /\bto\s+([a-z0-9_-]+(?:(?:\s*[+&,]\s*|\s+)(?!(?:(?:and\s+)?(?:now|at|on|today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day|\d{1,2}(?:[.:]\d{2})?\s*(?:am|pm))\b))[a-z0-9_-]+)*)/i,
-    );
+    // Set and group names run up to the time, if one follows: "to hatha yoga vols, bc at 6pm".
+    const CLOCK = '\\d{1,2}(?:[.:]\\d{2})?\\s*(?:am|pm)';
+    const TIME_TAIL = `(?:now$|at\\s+\\d.*$|(?:on\\s+)?${DAY_WORDS}(?:\\s+(?:at\\s+)?\\d.*|\\s+(?:morning|afternoon|evening|night))?$|${CLOCK}.*$)`;
+    const toMatch = remainder.match(new RegExp(`\\bto\\s+(.+?)(?=\\s+(?:and\\s+)?${TIME_TAIL}|$)`, 'i'));
     if (toMatch) {
       setHint = toMatch[1];
       remainder = remainder.replace(toMatch[0], ' ').replace(/\s+/g, ' ').trim();
@@ -288,7 +288,7 @@ function formatSetsMenu(sets, planningGroupJid) {
     else label = `${outward} group${outward === 1 ? '' : 's'}`;
     text += `${i + 1}. *${k}* (${label})\n`;
   });
-  text += '\nReply with *only* the number or the exact set name · *cancel* to stop';
+  text += '\nReply with the number or set name, or type group names separated by commas · *cancel* to stop';
   return { text, setKeys: keys };
 }
 
@@ -523,7 +523,7 @@ function createPlanningSendWizard(deps) {
       }
       const target = [...new Set(`${row.target}+${extra}`.toLowerCase().split('+'))].join('+');
       patch = { target };
-      question = `Send "${preview}" to *${target}* (${broadcastCount(findSet(sets, target), getPlanningGroupJid?.())} groups) on *${formatWhen(new Date(row.runAt))}*?`;
+      question = `Send "${preview}" to *${target}* (${broadcastCount(findAudience(sets, target), getPlanningGroupJid?.())} groups) on *${formatWhen(new Date(row.runAt))}*?`;
     }
     const operatorId = resolveOperatorId(msg, configuredOperators, normalizePhoneDigits, getMyNumber);
     const chatId = chatIdFor(msg, chat);
@@ -537,7 +537,7 @@ function createPlanningSendWizard(deps) {
   async function askYes(msg, session, times) {
     if (session.confirmed) return false;
     const chatId = session.chatId || chatIdFor(msg, null);
-    const outward = broadcastCount(findSet(loadSets(), session.setKey), getPlanningGroupJid?.());
+    const outward = broadcastCount(findAudience(loadSets(), session.setKey), getPlanningGroupJid?.());
     const at = times ? `on *${times.map(formatWhen).join('* and *')}*` : '*now*';
     const preview = String(session.messageText || '(flyer)').replace(/\s+/g, ' ').slice(0, 80);
     touchSession(chatId, session.operatorId, {
@@ -816,7 +816,7 @@ function createPlanningSendWizard(deps) {
   async function proceedAfterSetKey(msg, operatorId, chat, session, setKey) {
     const chatId = chatIdFor(msg, chat);
     const sets = loadSets();
-    const members = findSet(sets, setKey);
+    const members = findAudience(sets, setKey);
     const outward = broadcastCount(members, getPlanningGroupJid?.());
     if (!members || members.length === 0) {
       await botReply(msg, `Set "${setKey}" has no groups. Pick another set or *cancel*.`);
@@ -996,7 +996,8 @@ function createPlanningSendWizard(deps) {
     // The AI gives one time; several typed in the message win.
     if (parsed.timeStr && parseTimes(parsed.timeStr)?.times.length > 1) Object.assign(next, { when: 'schedule', timeStr: parsed.timeStr });
     // The AI names one set only, so several named in the message win.
-    const setKey = (named?.includes('+') ? named : ai.set) || named || next.setKey;
+    const unread = !named && /[,+&]|\band\b/i.test(parsed.setHint || '');
+    const setKey = unread ? null : (named?.includes('+') ? named : ai.set) || named || next.setKey;
     if (setKey) return proceedAfterSetKey(msg, operatorId, chat, next, setKey);
     touchSession(chatId, operatorId, { step: 'await_set' });
     await botReply(msg, formatSetsMenu(sets, getPlanningGroupJid?.()).text);
@@ -1034,7 +1035,7 @@ function createPlanningSendWizard(deps) {
     }
 
     touchSession(chatId, operatorId, sessionPatch);
-    await botReply(msg, text);
+    await botReply(msg, parsed.setHint ? `❌ I could not match all of "${parsed.setHint}" to a set or group.\n\n${text}` : text);
     return true;
   }
 

@@ -3,6 +3,7 @@
 /**
  * Set names as people type them: several at once ("vjn grps and bc"), saved nicknames and
  * small typos. A combined send is keyed "center_grps+bc_grps"; findSet() gives its groups once each.
+ * A part may also be a single WhatsApp group, by its name: findAudience() includes those.
  */
 
 /** What the team calls a set, when that is not its saved name. */
@@ -26,6 +27,27 @@ function distance(a, b) {
   return row[b.length];
 }
 
+/** Group names keep their letters and numbers only: emoji and punctuation need not be typed. */
+const plain = (v) => String(v).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+
+let groupSource = () => [];
+/** Where the group list comes from: () => [{ name, jid, type }]. */
+const useGroups = (fn) => { groupSource = fn; };
+const listGroups = () => (groupSource() || []).filter((g) => g?.name && g.jid && g.type !== 'community' && plain(g.name));
+
+/** The one group with this name; with `partial`, else the one group whose name contains it. */
+function findGroup(name, partial) {
+  const n = plain(name);
+  if (!n) return null;
+  const all = listGroups();
+  let hit = all.filter((g) => plain(g.name) === n);
+  if (!hit.length && partial && n.length >= 4) hit = all.filter((g) => plain(g.name).includes(n));
+  return hit.length === 1 ? hit[0] : null;
+}
+
+/** A group's part of a combined key. "+" joins parts, so a name cannot keep its own. */
+const groupKey = (g) => g.name.toLowerCase().replace(/\s*\+\s*/g, ' ').trim();
+
 /** The one set a misspelling is closest to; nothing if two are equally close. */
 function closest(name, keys) {
   const n = stem(name);
@@ -43,16 +65,31 @@ function matchOne(name, keys, saved) {
   const sure = keys.find((k) => loose(k) === loose(n))
     || keys.find((k) => k === nick)
     || keys.find((k) => stem(k) && stem(k) === stem(n));
-  return sure ? { key: sure } : { key: closest(n, keys), guessed: true };
+  if (sure) return { key: sure };
+  const exact = findGroup(n);
+  if (exact) return { key: groupKey(exact) };
+  const near = closest(n, keys);
+  if (near) return { key: near, guessed: true };
+  const part = findGroup(n, true);
+  return part ? { key: groupKey(part), guessed: true } : { key: null };
 }
 
-/** { key, guessed } for what was typed, or null if any part of it names no set. */
+/** One entry per name typed. A name holding "and" or "&" is tried whole before it is split. */
+function readPart(text, keys, saved) {
+  const part = text.replace(/^(?:and\s+)?(?:to\s+)?/i, '').trim();
+  if (!part) return [];
+  const whole = findGroup(part);
+  if (whole) return [{ key: groupKey(whole) }];
+  const pieces = part.split(/\s*(?:\+|&|\band\b)\s*/i).map((p) => p.replace(/^to\s+/i, '')).filter(Boolean);
+  return pieces.map((p) => matchOne(p, keys, saved));
+}
+
+/** { key, guessed } for what was typed, or null if any part of it names no set or group. */
 function readSetNames(hint, keys, saved = {}) {
-  if (!hint || !keys?.length) return null;
-  const parts = String(hint).split(/\s*(?:\+|&|,|\band\b)\s*/i)
-    .map((p) => p.replace(/^to\s+/i, ''))
-    .filter(Boolean);
-  const found = parts.map((p) => matchOne(p, keys, saved));
+  if (!hint || !keys) return null;
+  const whole = findGroup(hint);
+  const found = whole ? [{ key: groupKey(whole) }]
+    : String(hint).split(/\s*[,\n]\s*/).flatMap((p) => readPart(p, keys, saved));
   if (!found.length || !found.every((f) => f.key)) return null;
   return { key: [...new Set(found.map((f) => f.key))].join('+'), guessed: found.some((f) => !!f.guessed) };
 }
@@ -67,4 +104,16 @@ function findSet(sets, key) {
   return parts.every(Array.isArray) ? [...new Set(parts.flat())] : undefined;
 }
 
-module.exports = { matchSetNames, readSetNames, findSet, loose };
+/** As findSet, but a part that names no set may name one group. */
+function findAudience(sets, key) {
+  const own = findSet(sets, key);
+  if (own) return own;
+  const parts = String(key || '').toLowerCase().split('+').map((p) => {
+    if (sets[p]) return sets[p];
+    const group = findGroup(p);
+    return group ? [group.jid] : null;
+  });
+  return parts.every(Array.isArray) ? [...new Set(parts.flat())] : undefined;
+}
+
+module.exports = { matchSetNames, readSetNames, findSet, findAudience, useGroups, loose };
